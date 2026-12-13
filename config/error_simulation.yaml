@@ -1,0 +1,25 @@
+# Fault-injection profile. Keys not listed here come from the built-in defaults
+# (src/utils/config.py), which match config/config.yaml.
+# Usage: python run_tests.py --config config/error_simulation.yaml run
+
+testing:
+  sampling:
+    measurements_count: 60
+    sampling_frequency_hz: 20
+  request:
+    timeout_seconds: 0.3
+    retries: 0                # no retries, so every injected fault is visible
+
+analysis:
+  acceptance:
+    min_success_rate: 0.9
+
+error_simulation:
+  enabled: true
+  seed: 7
+  drop_probability: 0.05
+  corrupt_probability: 0.05
+  delay_probability: 0.05
+  delay_seconds: 0.5
+  spike_probability: 0.03
+  spike_factor: 25.0

@@ -1,0 +1,225 @@
+# Design decisions
+
+## 1. Fixes to the provided code
+
+The spec says: *"if you get an error in the code, please fix it and explain the fix."*
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 1 | `main.py` | Emulators were started on ports 5001/5002/5003, but the README and config use 5000/5001/5002. | Ports aligned with the README. |
+| 2 | `main.py` | Requests sent `b'MEASURE_GREENLEE'`, `b'MEASURE_ENTES'` and `b'MEASURE_CIRCUTOR'`. The emulators only respond to the full commands (`... -get_measurement` / `... -get_data`). | Full commands sent; they now come from one table (and from `config.yaml` in the framework). |
+| 3 | `Circutor_Ammeter.py` | Expected `MEASURE_CIRCUTOR -get_measurement -current`, which contradicts the README (`MEASURE_CIRCUTOR -get_measurement`). | Command aligned with the README, which I treated as the specification. |
+| 4 | `base_ammeter.py` | On an unknown command the server sent **nothing** but closed the connection only after `recv`, and the client had no timeout, so a typo in a command **hung the client forever**. This is why the requests in `main.py` "didn't work". | The server replies `ERROR: unknown command`, and every client has a timeout. |
+| 5 | `base_ammeter.py` | An exception while handling one client (for example a reset connection) killed the server thread. | Each connection is handled in its own `try`, so one bad client can't take the device down. |
+| 6 | `base_ammeter.py` | There was no way to stop a server, and start-up was "waited for" with `time.sleep(5)` ("if you have problems restarting the servers try increasing sleep time"). | Added a `ready` event, recording of start-up errors, `stop()`, an accept loop with a timeout, `SO_REUSEADDR` on POSIX (not on Windows, where it means "steal the port"), and port 0 support (ephemeral ports for tests). |
+| 7 | `client.py` | Only printed the value and returned nothing; no timeout; didn't handle non-numeric replies. | Returns `float \| None`, with a timeout and parsing. |
+| 8 | `src/utils/logger.py` | Built a log-file path but never attached a handler, so nothing was written (and the default WARNING level hid `info`). | File and console handlers are attached; duplicate handlers are avoided. |
+| 9 | `src/testing/test_framework.py` | `Dict` was used without an import (a `NameError` on import), and the method body was a stub. | Implemented (see below). |
+| 10 | `examples/run_tests.py` | Called `run_test()` without the required ammeter type, and never printed results. | Rewritten as a small working API example. |
+| 11 | All emulators | `print` on every request flooded the console during sampling. | Switched to `logging` (DEBUG level), so the output is controlled by the log level. |
+| 12 | `requirements.txt` | Listed numpy, scipy, pandas and seaborn, none of which were needed. | Reduced to `pyyaml`, plus optional `matplotlib` and `pytest`. |
+
+Fixes 4–7 change the emulator *infrastructure* (networking and lifecycle),
+not the *measurement logic*. Each device's `measure_current()` formula is
+unchanged.
+
+### Found while testing
+
+- **A 2-second delay per request on Windows.** The first full run achieved
+  only 0.5 Hz instead of 20 Hz. `socket.create_connection("localhost")` tries
+  IPv6 `::1` first. The emulators listen on IPv4 only, and Windows waits about
+  2 s before falling back. The client now opens an IPv4 socket explicitly,
+  just like the original `client.py`. After the fix: 19.99 Hz achieved, about
+  0.2 ms jitter. The `timing` section of every run report exists to catch
+  exactly this kind of problem.
+- **An unknown ammeter name caused a raw `KeyError`.** Caught by
+  `test_unknown_ammeter`. It now raises a `ConfigError` that lists the
+  configured names.
+
+### Observation on the CIRCUTOR model (not changed)
+
+`I = Σ V·Δt` gives volt-seconds, not amperes. A real Rogowski-coil meter
+divides the integrated voltage by the coil's mutual inductance (I = (1/M)∫V dt).
+The emulator effectively assumes M = 1 H, which is why its readings are tiny
+(1 mA – 100 mA). I left the formula as it is, because the emulators are the
+given "devices under test". A device calibration factor could be added per
+ammeter in the config if needed.
+
+---
+
+## 2. Architecture
+
+```
+config.yaml ──► load_config (merge with defaults, validate)
+                    │
+AmmeterTestFramework ──► EmulatorManager (optional autostart, optional FaultInjector)
+        │
+        ├─► AmmeterClient.measure()   unified API: float in amperes, or a MeasurementError
+        ├─► Sampler.run(SamplingPlan) drift-free schedule, records every attempt
+        ├─► analysis.analyze()        statistics, timing, consistency, reliability, accuracy
+        ├─► verdict                   PASS/FAIL against acceptance criteria
+        └─► ResultStore.save_run()    JSON + index + plots + report.md
+```
+
+Each module has one job and can be used and tested on its own. The `Sampler`
+takes any `measure()` callable, so it doesn't know about sockets. `analysis`
+works on plain lists of numbers. `ResultStore` works on plain dictionaries.
+
+### Unified measurement API
+
+Vendor differences (port, command, expected range) live **only in
+configuration**. Every device is used through `AmmeterClient.measure() -> float`,
+and every failure is a subclass of `MeasurementError`:
+
+- `AmmeterConnectionError`: the device can't be reached
+- `AmmeterTimeoutError`: no answer in time
+- `InvalidResponseError`: empty, non-numeric, NaN or infinite reply
+
+Typed errors let the sampler keep going and let the report count failures by
+cause. Transient errors are retried (`retries`, `retry_delay_seconds`); the
+last error is raised if every attempt fails.
+
+### Sampling
+
+- **Any two of count / duration / frequency** define the plan, and the third is
+  derived. If all three are given and they disagree, that's an error, not a
+  silent choice.
+- **Absolute schedule.** Sample *i* is due at `t0 + i/f` on `time.perf_counter`
+  (monotonic, high resolution). Sleeping a fixed period after each request
+  would add request latency to every interval and drift. With absolute
+  deadlines, latency doesn't accumulate (proven in `test_sampler.py` with a
+  fake clock).
+- **Overruns.** If a request takes longer than its slot (a timeout, for
+  example), the next sample runs immediately and the lateness is recorded.
+  The run catches up to its schedule instead of shifting everything after it.
+- **Every attempt is kept**, including failures (timestamp, latency, error),
+  so a run can always be audited afterwards.
+
+### Result management
+
+- `run_id = <UTC timestamp>_<ammeter>_<8 hex>`: unique, sorts by time, human-readable.
+- `result.json` is self-contained: metadata (port, command, sampling plan,
+  request settings, fault profile, environment), raw samples, analysis and
+  verdict, plus a `schema_version` for future changes to the format.
+- `index.jsonl` (append-only, one line per run) makes `list` fast without
+  opening every run. Corrupt lines are skipped, not fatal.
+- Writes go to a temp file that is then renamed (atomic), so a crash never
+  leaves a half-written result.
+- Retrieval: `list_runs(ammeter, tag, limit)`, `load_run(id or unique suffix)`,
+  `compare_runs([...])`.
+
+JSON files rather than a database: no dependency, easy to diff and read, and
+enough for this volume. `ResultStore` is the only class that knows about the
+storage format, so it could later be replaced by SQLite (also in the standard
+library) without touching anything else.
+
+---
+
+## 3. Analysis
+
+### Statistics
+
+Mean, median, sample standard deviation, min, max, range, CV (std/mean,
+precision relative to the scale of the reading), standard error and a 95%
+confidence interval of the mean using Student-t critical values (correct for
+small samples, from a small table, so no scipy). Outliers use |z| > 3
+(configurable). **Expected-range validation:** each ammeter's physically
+possible range is derived from its formula. A reading outside it is
+impossible for a healthy device and is flagged as a defect.
+
+### Consistency over time
+
+Linear trend (slope per sample) and the shift between the first and second
+half detect drift. On these emulators both are close to zero, as expected for
+independent random draws.
+
+### Accuracy assessment
+
+**Accuracy means closeness to the true value, so it can't be measured
+without knowing the true value.** The three emulators don't measure a shared
+physical current. Each one draws independent random inputs from different
+ranges (Greenlee about 0.25 A, ENTES about 70 A, CIRCUTOR about 0.03 A on
+average), so they will never "agree" with each other. The pairwise Welch t
+and Cohen's d in the comparison report show this quantitatively (|t| ≫ 2 for
+every pair).
+
+So the framework separates what can be measured from what can't:
+
+1. **Always:** *precision* (CV; lower is better), *availability* (success
+   rate) and *validity* (share of readings inside the physical range). These
+   are combined into a **reliability score** from 0 to 100 (weights 50/30/20,
+   a documented and adjustable choice). With the provided emulators, CIRCUTOR
+   ranks first: averaging 10 voltage samples narrows its spread, which is the
+   same reason integrating meters are less noisy in practice. Greenlee ranks
+   last: dividing by a resistance as small as 0.1 Ω produces a long tail of
+   high readings.
+2. **When a reference is known** (`analysis.reference_current_a`, for example
+   a calibrated source in a real lab): bias, relative bias, RMSE and MAE, and
+   an accuracy ranking by RMSE. RMSE combines systematic error (bias) and
+   random error (scatter), so a meter that is right on average but noisy
+   doesn't win.
+3. **Pairwise statistics** (Welch's t, which doesn't assume equal variances,
+   and Cohen's d) tell you whether two meters measuring the *same* current
+   agree within their noise. That's the right test for a real cross-check
+   setup.
+
+### Verdict
+
+Each run is PASS/FAIL against configurable acceptance criteria
+(`min_success_rate`, `max_out_of_range`), with the reasons listed. The CLI
+exit code follows the verdict, so the framework can gate a CI pipeline.
+
+---
+
+## 4. Error handling
+
+| Layer | Strategy |
+|---|---|
+| Config | Validated at start-up; `ConfigError` names the bad key. Nothing runs on an invalid config. |
+| Emulators | Port already in use, start-up timeout and unknown names → `EmulatorStartupError` with a clear message. One bad client never stops a server. |
+| Requests | Timeout on every request, typed errors, retries. |
+| Sampling | A failed sample is recorded and sampling continues. One bad reading never aborts a run. |
+| Analysis | Empty and single-value series handled (no division by zero; CI is `None` with one sample). |
+| Storage | Atomic writes, corrupt index lines tolerated, missing or ambiguous run IDs give a clear `FileNotFoundError`. |
+| CLI | Known errors → one-line message and exit code 2, no stack trace. |
+| Plots | matplotlib missing → warning, everything else still runs. |
+
+## 5. Error simulation (bonus)
+
+`src/simulation/faults.py` wraps the emulator's `handle_request` hook, so the
+devices' code is unchanged and faults reach the client exactly like real
+device faults:
+
+| Fault | Device behaviour | What the framework reports |
+|---|---|---|
+| drop | closes the connection without replying | `InvalidResponseError` (empty) |
+| corrupt | sends garbage bytes | `InvalidResponseError` (non-numeric) |
+| delay | replies late | `AmmeterTimeoutError` if longer than the timeout |
+| spike | valid number × factor | outlier and/or out-of-range reading, verdict FAIL |
+
+Each injector has its own seeded RNG, so a faulty run can be reproduced
+exactly. Enable it in the config or use `config/error_simulation.yaml`.
+
+**Limitation found:** a spike that stays inside the physical range and isn't
+extreme compared with the device's normal spread can't be told apart from a
+real reading by statistics alone. Detecting it would need a reference value
+or redundant meters.
+
+## 6. Cross-platform
+
+Only the standard library plus pyyaml; `pathlib` for paths; matplotlib forced
+to the headless `Agg` backend; Windows-specific socket behaviour handled
+(IPv4 connect, `SO_REUSEADDR` only on POSIX, the slow connection-refused
+report accounted for in the tests). Developed and tested on Windows 11 with
+Python 3.13.
+
+## 7. What I would add next
+
+- Run the meters **in parallel**, against the same real source, for a true
+  cross-check (the sampler is already independent of the transport).
+- A persistent connection or protocol framing for real devices (the provided
+  protocol opens one TCP connection per reading, which limits the maximum
+  rate to a few hundred Hz).
+- An HTML dashboard over `results/index.jsonl` for trends across many runs.
+- Statistical process control (control limits from historical runs) to flag
+  a device that is slowly degrading.

@@ -1,0 +1,221 @@
+"""
+Result analysis. Uses only the standard library (`statistics`, `math`).
+
+- measurement statistics: mean, median, std dev, min, max, CV, 95% CI, outliers
+- timing statistics: achieved rate, jitter, latency
+- consistency: drift (linear trend) and first-half vs second-half shift
+- cross-ammeter comparison: precision ranking, reliability score, accuracy
+  vs. an optional reference current, pairwise Welch t / Cohen's d
+"""
+import math
+import statistics
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from .sampler import SamplingResult
+
+# Two-sided 95% Student-t critical values for small samples (df -> t).
+_T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306,
+        9: 2.262, 10: 2.228, 12: 2.179, 15: 2.131, 20: 2.086, 25: 2.060, 30: 2.042,
+        40: 2.021, 60: 2.000, 120: 1.980}
+
+
+def t_critical_95(df: int) -> float:
+    if df <= 0:
+        return float("nan")
+    for key in sorted(_T95):
+        if df <= key:
+            return _T95[key]
+    return 1.960
+
+
+def describe(values: Sequence[float], outlier_z: float = 3.0,
+             expected_range: Optional[Tuple[float, float]] = None) -> Dict[str, Optional[float]]:
+    """Core statistics of a series of current readings (amperes)."""
+    n = len(values)
+    if n == 0:
+        return {"count": 0}
+    mean = statistics.fmean(values)
+    std = statistics.stdev(values) if n > 1 else 0.0
+    sem = std / math.sqrt(n) if n > 1 else None
+    half_ci = t_critical_95(n - 1) * sem if sem is not None else None
+    outliers = [i for i, v in enumerate(values) if std > 0 and abs(v - mean) / std > outlier_z]
+    stats: Dict[str, Optional[float]] = {
+        "count": n,
+        "mean": mean,
+        "median": statistics.median(values),
+        "std_dev": std,
+        "min": min(values),
+        "max": max(values),
+        "range": max(values) - min(values),
+        "cv": std / mean if mean else None,      # coefficient of variation (relative precision)
+        "sem": sem,
+        "ci95_low": mean - half_ci if half_ci is not None else None,
+        "ci95_high": mean + half_ci if half_ci is not None else None,
+        "outlier_count": len(outliers),
+    }
+    if expected_range is not None:
+        lo, hi = expected_range
+        stats["out_of_range_count"] = sum(1 for v in values if not lo <= v <= hi)
+    return stats
+
+
+def timing_stats(result: SamplingResult) -> Dict[str, Optional[float]]:
+    samples = result.samples
+    if not samples:
+        return {}
+    lateness = [s.actual_s - s.scheduled_s for s in samples]
+    latency = [s.latency_s for s in samples]
+    starts = [s.actual_s for s in samples]
+    intervals = [b - a for a, b in zip(starts, starts[1:])]
+    achieved_hz = (len(starts) - 1) / (starts[-1] - starts[0]) if len(starts) > 1 and starts[-1] > starts[0] else None
+    return {
+        "planned_frequency_hz": result.plan.frequency_hz,
+        "achieved_frequency_hz": achieved_hz,
+        "planned_duration_s": result.plan.duration_s,
+        "elapsed_s": result.elapsed_s,
+        "mean_interval_s": statistics.fmean(intervals) if intervals else None,
+        "interval_jitter_s": statistics.stdev(intervals) if len(intervals) > 1 else 0.0,
+        "max_lateness_s": max(lateness),
+        "mean_latency_s": statistics.fmean(latency),
+        "max_latency_s": max(latency),
+    }
+
+
+def consistency(values: Sequence[float]) -> Dict[str, Optional[float]]:
+    """Drift over the run: slope of value vs. sample index and half-to-half shift."""
+    n = len(values)
+    if n < 4:
+        return {"trend_slope_a_per_sample": None, "half_shift_ratio": None}
+    slope, _ = statistics.linear_regression(range(n), values)
+    first, second = values[: n // 2], values[n // 2:]
+    mean_all = statistics.fmean(values)
+    shift = (statistics.fmean(second) - statistics.fmean(first)) / mean_all if mean_all else None
+    return {"trend_slope_a_per_sample": slope, "half_shift_ratio": shift}
+
+
+def analyze(result: SamplingResult, outlier_z: float = 3.0,
+            expected_range: Optional[Tuple[float, float]] = None,
+            reference_a: Optional[float] = None) -> Dict[str, dict]:
+    values = result.values
+    total = len(result.samples)
+    analysis = {
+        "measurement": describe(values, outlier_z, expected_range),
+        "timing": timing_stats(result),
+        "consistency": consistency(values),
+        "reliability": {
+            "requested": total,
+            "succeeded": len(values),
+            "failed": total - len(values),
+            "success_rate": len(values) / total if total else 0.0,
+            "error_types": _count_error_types(e.error for e in result.errors),
+        },
+    }
+    if reference_a is not None and values:
+        analysis["accuracy"] = accuracy_vs_reference(values, reference_a)
+    return analysis
+
+
+def accuracy_vs_reference(values: Sequence[float], reference_a: float) -> Dict[str, float]:
+    mean = statistics.fmean(values)
+    errors = [v - reference_a for v in values]
+    return {
+        "reference_a": reference_a,
+        "bias_a": mean - reference_a,
+        "relative_bias": (mean - reference_a) / reference_a if reference_a else float("nan"),
+        "rmse_a": math.sqrt(statistics.fmean([e * e for e in errors])),
+        "mae_a": statistics.fmean([abs(e) for e in errors]),
+    }
+
+
+def _count_error_types(errors: Iterable[Optional[str]]) -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    for err in errors:
+        if err:
+            kind = err.split(":", 1)[0]
+            counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+# ----------------------------------------------------------------- comparison
+def welch_t(a: Sequence[float], b: Sequence[float]) -> Optional[float]:
+    if len(a) < 2 or len(b) < 2:
+        return None
+    va, vb = statistics.variance(a) / len(a), statistics.variance(b) / len(b)
+    if va + vb == 0:
+        return None
+    return (statistics.fmean(a) - statistics.fmean(b)) / math.sqrt(va + vb)
+
+
+def cohens_d(a: Sequence[float], b: Sequence[float]) -> Optional[float]:
+    if len(a) < 2 or len(b) < 2:
+        return None
+    pooled = math.sqrt(((len(a) - 1) * statistics.variance(a) + (len(b) - 1) * statistics.variance(b))
+                       / (len(a) + len(b) - 2))
+    return (statistics.fmean(a) - statistics.fmean(b)) / pooled if pooled else None
+
+
+def reliability_score(analysis: Dict[str, dict]) -> float:
+    """
+    0..100, higher is better. Combines:
+      50% precision      -> 1 / (1 + CV)              (lower relative spread)
+      30% availability   -> success rate
+      20% data validity  -> share of values inside the expected range
+    Weights are a documented, adjustable choice - not a physical law.
+    """
+    m, r = analysis["measurement"], analysis["reliability"]
+    if not m.get("count"):
+        return 0.0
+    cv = m.get("cv") or 0.0
+    precision = 1.0 / (1.0 + abs(cv))
+    validity = 1.0 - (m.get("out_of_range_count", 0) / m["count"])
+    return round(100 * (0.5 * precision + 0.3 * r["success_rate"] + 0.2 * validity), 2)
+
+
+def compare(runs: Dict[str, Tuple[Sequence[float], Dict[str, dict]]]) -> Dict[str, object]:
+    """
+    `runs` maps ammeter name -> (values, analysis).
+    Returns a ranking by reliability score, a precision ranking by CV,
+    an accuracy ranking (if a reference was given) and pairwise statistics.
+    """
+    rows: List[Dict[str, object]] = []
+    for name, (values, analysis) in runs.items():
+        m = analysis["measurement"]
+        rows.append({
+            "ammeter": name,
+            "mean_a": m.get("mean"),
+            "std_dev_a": m.get("std_dev"),
+            "cv": m.get("cv"),
+            "success_rate": analysis["reliability"]["success_rate"],
+            "jitter_s": analysis["timing"].get("interval_jitter_s"),
+            "score": reliability_score(analysis),
+            # accuracy = closeness to the true value: RMSE captures bias AND scatter
+            "relative_rmse": (analysis["accuracy"]["rmse_a"] / abs(analysis["accuracy"]["reference_a"])
+                              if "accuracy" in analysis and analysis["accuracy"]["reference_a"] else None),
+        })
+    by_score = sorted(rows, key=lambda r: r["score"], reverse=True)
+    by_precision = sorted((r for r in rows if r["cv"] is not None), key=lambda r: r["cv"])
+    by_accuracy = sorted((r for r in rows if r["relative_rmse"] is not None),
+                         key=lambda r: r["relative_rmse"])
+
+    names = list(runs)
+    pairwise = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            va, vb = runs[a][0], runs[b][0]
+            mean_b = statistics.fmean(vb) if vb else None
+            pairwise.append({
+                "pair": f"{a} vs {b}",
+                "mean_ratio": statistics.fmean(va) / mean_b if va and mean_b else None,
+                "welch_t": welch_t(va, vb),
+                "cohens_d": cohens_d(va, vb),
+                # |t| > ~2 => the means differ by more than measurement noise explains
+                "means_agree_95": (abs(t) < 2.0) if (t := welch_t(va, vb)) is not None else None,
+            })
+    return {
+        "table": rows,
+        "most_reliable": by_score[0]["ammeter"] if by_score else None,
+        "most_precise": by_precision[0]["ammeter"] if by_precision else None,
+        "most_accurate": by_accuracy[0]["ammeter"] if by_accuracy else None,
+        "ranking_by_score": [r["ammeter"] for r in by_score],
+        "pairwise": pairwise,
+    }

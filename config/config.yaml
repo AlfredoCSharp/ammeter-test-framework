@@ -1,0 +1,57 @@
+# Ammeter test framework configuration.
+# Any key left out falls back to the defaults in src/utils/config.py.
+
+testing:
+  sampling:
+    # Give any TWO of these three; the third is derived.
+    # If all three are given they must agree (count == duration * frequency).
+    measurements_count: 50
+    total_duration_seconds: null
+    sampling_frequency_hz: 10
+  request:
+    host: localhost
+    timeout_seconds: 2.0
+    retries: 2              # extra attempts per sample on a transient error
+    retry_delay_seconds: 0.05
+
+emulators:
+  autostart: true           # start the provided emulators in background threads
+  startup_timeout_seconds: 5
+
+ammeters:
+  greenlee:
+    port: 5000
+    command: "MEASURE_GREENLEE -get_measurement"
+    expected_range_a: [0.01, 100.0]     # 1..10 V / 0.1..100 Ohm
+  entes:
+    port: 5001
+    command: "MEASURE_ENTES -get_data"
+    expected_range_a: [5.0, 200.0]      # 0.01..0.1 T * 500..2000
+  circutor:
+    port: 5002
+    command: "MEASURE_CIRCUTOR -get_measurement"
+    expected_range_a: [0.001, 0.1]      # 10 x 0.1..1.0 V * 0.001..0.01 s
+
+analysis:
+  outlier_z_threshold: 3.0
+  reference_current_a: null   # set a known true current to get bias / RMSE accuracy metrics
+  acceptance:                 # PASS/FAIL criteria per run
+    min_success_rate: 1.0
+    max_out_of_range: 0
+  visualization:
+    enabled: true
+    plot_types: [time_series, histogram, comparison]
+
+result_management:
+  results_dir: results
+  save_raw_samples: true
+
+error_simulation:
+  enabled: false
+  seed: 42
+  drop_probability: 0.0       # close the connection without answering
+  corrupt_probability: 0.0    # answer with garbage bytes
+  delay_probability: 0.0      # answer after delay_seconds (timeout if > request timeout)
+  delay_seconds: 0.0
+  spike_probability: 0.0      # answer with value * spike_factor
+  spike_factor: 10.0

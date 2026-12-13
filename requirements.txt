@@ -1,0 +1,8 @@
+# Required
+pyyaml>=6.0          # config files
+
+# Optional - plots are skipped with a warning if missing
+matplotlib>=3.5
+
+# Tests
+pytest>=7.0

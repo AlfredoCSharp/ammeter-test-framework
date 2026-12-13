@@ -1,0 +1,219 @@
+# Ammeter Test Framework
+
+A configuration-driven Python framework for testing current-measurement devices.
+It drives three emulated ammeters (Greenlee, ENTES, CIRCUTOR) through **one
+unified API**, samples them on a precise schedule, analyses the readings,
+gives each run a PASS/FAIL verdict, archives every run with a unique ID, and
+compares the meters against each other. Faults can be injected into the
+emulators to show how the framework handles a misbehaving device.
+
+- **Design decisions and fixes to the provided code:** [docs/DESIGN.md](docs/DESIGN.md)
+- **Original assignment:** [Exam/ammeter-test-specification.md](Exam/ammeter-test-specification.md)
+- **Sample output:** [sample_results/](sample_results/)
+
+---
+
+## Quick start
+
+Requires Python 3.10+ (developed and tested on Python 3.13, Windows 11).
+
+```sh
+pip install -r requirements.txt
+
+python main.py                 # the original demo, fixed: one reading from each ammeter
+python run_tests.py run        # full test session: all ammeters + comparison
+python -m pytest               # 86 automated tests, about 6 s
+```
+
+### Libraries
+
+| Library | Why | Required? |
+|---|---|---|
+| `pyyaml` | reads `config/*.yaml` | **yes** (the only one I installed for this task) |
+| `matplotlib` | plots | optional: without it, plots are skipped with a warning |
+| `pytest` | test suite | only for running the tests |
+
+All statistics use the Python standard library (`statistics`, `math`), so
+`numpy`, `scipy`, `pandas` and `seaborn` from the original `requirements.txt`
+were removed (the spec asks to minimise external dependencies).
+
+---
+
+## Usage
+
+### Command line (`run_tests.py`)
+
+```sh
+python run_tests.py run                           # all ammeters, sampling from config.yaml
+python run_tests.py run -a greenlee               # one ammeter
+python run_tests.py run -a entes -a circutor      # a subset
+python run_tests.py run -n 100 -f 20              # 100 measurements at 20 Hz
+python run_tests.py run -d 5 -f 10                # 5 seconds at 10 Hz (= 50 measurements)
+python run_tests.py run -n 30 -d 3                # 30 measurements over 3 s (= 10 Hz)
+python run_tests.py run -t nightly --no-plots     # tag the runs, skip plots
+
+python run_tests.py --config config/error_simulation.yaml run   # with fault injection
+
+python run_tests.py list                          # archived runs, newest first
+python run_tests.py list -a entes --tag nightly   # filtered
+python run_tests.py show <run_id>                 # report of one run (the 8-char suffix is enough)
+python run_tests.py compare <run_id> <run_id>     # historical runs side by side
+```
+
+Exit code: `0` = every run passed, `1` = at least one run failed its acceptance
+criteria, `2` = configuration or infrastructure error. This makes it usable
+directly in CI.
+
+### Python API
+
+```python
+from src.testing.test_framework import AmmeterTestFramework
+
+with AmmeterTestFramework("config/config.yaml") as fw:          # starts emulators as needed
+    record = fw.run_test("greenlee", measurements_count=50, sampling_frequency_hz=10)
+    print(record["verdict"], record["analysis"]["measurement"]["mean"])
+
+    session = fw.run_all()                                        # every ammeter + comparison
+    print(session["comparison"]["most_reliable"])
+
+    old = fw.store.list_runs(ammeter="entes")                     # history
+```
+
+`examples/run_tests.py` is a minimal API example (`python -m examples.run_tests`).
+
+---
+
+## Configuration (`config/config.yaml`)
+
+Everything is configuration-driven. Any key you leave out falls back to the
+defaults in `src/utils/config.py`. Invalid values are rejected at start-up with
+a message that names the key.
+
+| Section | What it controls |
+|---|---|
+| `testing.sampling` | any **two** of `measurements_count`, `total_duration_seconds`, `sampling_frequency_hz`; the third is derived (all three must agree if given) |
+| `testing.request` | host, per-request timeout, retries, retry delay |
+| `emulators` | auto-start the emulators in background threads; start-up timeout |
+| `ammeters.<name>` | `port`, `command`, `expected_range_a` (physically possible range, used for validation) |
+| `analysis` | outlier z-threshold, optional `reference_current_a` (enables accuracy metrics), `acceptance` criteria, `visualization` |
+| `result_management` | results folder, whether to store raw samples |
+| `error_simulation` | fault-injection probabilities and seed |
+
+---
+
+## What a run produces
+
+```
+results/
+├── index.jsonl                          one summary line per run (fast listing / filtering)
+├── runs/<run_id>/
+│   ├── result.json                      metadata, config used, every raw sample, full analysis, verdict
+│   ├── report.md                        human-readable summary
+│   ├── time_series.png                  readings over time, mean ±1σ, failed samples in red
+│   └── histogram.png
+└── comparisons/<comparison_id>/
+    ├── comparison.json                  ranking, pairwise statistics, links to the run IDs
+    ├── comparison.png                   box plots: absolute (log scale) and relative spread
+    └── report.md                        the whole session in one page
+```
+
+`run_id` looks like `20261213T104948_entes_0cdb291a`: UTC timestamp + ammeter + random suffix.
+It's unique, sorts by time, and is readable.
+
+### Metrics per run
+
+- **Measurement:** count, mean, median, standard deviation, min, max, range,
+  coefficient of variation (CV), standard error, 95% confidence interval of the
+  mean, outliers (|z| > 3), readings outside the expected range
+- **Timing:** planned vs. achieved frequency, interval jitter, maximum lateness, request latency
+- **Consistency:** drift (linear trend) and the shift between the first and second half of the run
+- **Reliability:** success rate and failures by error type
+- **Accuracy** (only when `reference_current_a` is set): bias, relative bias, RMSE, MAE
+- **Verdict:** PASS/FAIL against `analysis.acceptance` (minimum success rate, maximum out-of-range readings)
+
+### Cross-ammeter comparison
+
+A reliability score from 0 to 100 (50% precision = 1/(1+CV), 30% success
+rate, 20% range validity), a precision ranking, an accuracy ranking when a
+reference is given, and pairwise Welch's t-statistic and Cohen's d. See
+[docs/DESIGN.md](docs/DESIGN.md#accuracy-assessment) for why "accuracy" needs
+a reference value.
+
+---
+
+## Sample results
+
+[sample_results/](sample_results/) holds two real sessions produced by this code:
+
+| Session | Command | Outcome |
+|---|---|---|
+| Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms. [Report](sample_results/comparisons/20261213T104959_1df1b7bf/report.md) |
+| Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261213T105013_a5c81ff8/report.md) |
+
+---
+
+## Tests
+
+```sh
+python -m pytest            # whole suite
+python -m pytest -k faults  # one area
+```
+
+The emulators run on free (ephemeral) ports and results go to a temp folder,
+so the tests never clash with a running `main.py` and leave nothing behind.
+
+| File | Covers |
+|---|---|
+| `test_emulators.py` | each device: protocol, readings within the physically possible range, unknown commands, a client that disconnects, port conflicts |
+| `test_client.py` | response parsing (empty, garbage, NaN, inf), connection refused, timeout on a hung device, retry logic |
+| `test_sampler.py` | sampling-plan arithmetic and validation, no drift (with a fake clock), handling of overruns, errors don't stop a run, real-time accuracy |
+| `test_analysis.py` | statistics against known values, outliers, drift, accuracy, comparison ranking |
+| `test_results_and_config.py` | archive round-trip, filters, unique IDs, corrupt index lines, atomic writes; config validation |
+| `test_faults.py` | each injected fault surfaces as the right error; reproducibility with a seed |
+| `test_framework.py` | end to end per ammeter, `run_all`, error simulation turns the verdict to FAIL, CLI |
+
+---
+
+## Project structure
+
+```
+Ammeters/                   provided emulators (bugs fixed; see docs/DESIGN.md)
+config/
+  config.yaml               default configuration
+  error_simulation.yaml     fault-injection profile
+src/
+  testing/
+    ammeter_client.py       unified measurement API + error types
+    sampler.py              sampling plan + drift-free scheduler
+    analysis.py             statistics, consistency, comparison
+    results.py              result archive
+    emulators.py            starts/stops emulators; name -> class registry
+    test_framework.py       orchestration + verdict
+  simulation/faults.py      fault injection
+  reporting/                text reports, plots
+  utils/                    config loading/validation, logger
+tests/                      pytest suite
+run_tests.py                command-line interface
+main.py                     original demo (fixed)
+sample_results/             example output
+docs/DESIGN.md              design decisions and fixes
+```
+
+### Adding a fourth ammeter
+
+1. Write an emulator class (subclass `AmmeterEmulatorBase`: `get_current_command` + `measure_current`).
+2. Register it in `EMULATOR_CLASSES` in `src/testing/emulators.py`.
+3. Add a block under `ammeters:` in `config.yaml` (port, command, expected range).
+
+The framework code doesn't change. For a real device you'd skip steps 1 and 2
+and set `emulators.autostart: false`.
+
+---
+
+## Ammeter emulators (provided)
+
+| Ammeter | Port | Command | Measurement method | Physical range |
+|---|---|---|---|---|
+| Greenlee | 5000 | `MEASURE_GREENLEE -get_measurement` | Ohm's law: I = V / R, V 1–10 V, R 0.1–100 Ω | 0.01 – 100 A |
+| ENTES | 5001 | `MEASURE_ENTES -get_data` | Hall effect: I = B · K, B 0.01–0.1 T, K 500–2000 | 5 – 200 A |
+| CIRCUTOR | 5002 | `MEASURE_CIRCUTOR -get_measurement` | Rogowski coil: I = Σ V·Δt, 10 samples, V 0.1–1 V, Δt 1–10 ms | 0.001 – 0.1 A |
