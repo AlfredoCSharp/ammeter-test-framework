@@ -129,17 +129,40 @@ impossible for a healthy device and is flagged as a defect.
 
 ### Consistency over time
 
-Linear trend (slope per sample) and the shift between the first and second
-half detect drift. On these emulators both are close to zero, as expected for
-independent random draws.
+Drift means the readings change systematically during a run. It's measured
+with **robust, median-based** statistics, because ordinary means and
+least-squares lines are pulled around by a few extreme readings, which are
+common on a long-tailed meter like Greenlee:
+
+- **Theil–Sen slope:** the median of the slopes between every pair of
+  readings, also shown as a share of the median over the whole run.
+- **Half-to-half shift:** the median of the second half minus the median of
+  the first half, relative to the overall median.
+
+On noisy data these estimates are rarely exactly zero, even when nothing is
+drifting. A number alone would invite a reader to see drift that isn't there.
+So the report also gives a verdict from a **permutation test**: the readings
+are shuffled 999 times (shuffling destroys any real time order), and the
+p-value is the share of shuffles that produce a half-to-half shift at least as
+large as the observed one. Drift is reported only when p < 0.05. The test is
+seeded, so the same data always gives the same answer, and it needs only the
+standard library.
+
+An earlier version used means and a least-squares slope. On the Greenlee
+sample it reported a 56% half-to-half shift that was really just a few
+extreme readings landing in one half. With the current method, every sample
+run correctly reports no significant drift (p between 0.48 and 0.99), which
+is right for emulators that draw independent random values.
+`test_consistency_is_not_fooled_by_outliers` and `test_drift_significance`
+guard this behaviour.
 
 ### Accuracy assessment
 
 **Accuracy means closeness to the true value, so it can't be measured
 without knowing the true value.** The three emulators don't measure a shared
 physical current. Each one draws independent random inputs from different
-ranges (Greenlee about 0.25 A, ENTES about 70 A, CIRCUTOR about 0.03 A on
-average), so they will never "agree" with each other. The pairwise Welch t
+ranges (on average Greenlee about 0.38 A, ENTES about 69 A, CIRCUTOR about
+0.03 A: the expected values of their formulas), so they will never "agree" with each other. The pairwise Welch t
 and Cohen's d in the comparison report show this quantitatively (|t| ≫ 2 for
 every pair).
 

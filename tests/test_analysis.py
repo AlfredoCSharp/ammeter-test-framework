@@ -47,6 +47,36 @@ def test_consistency_detects_drift():
     assert flat["trend_slope_a_per_sample"] == pytest.approx(0.0)
 
 
+def test_consistency_is_not_fooled_by_outliers():
+    """A stable signal with a few huge spikes late in the run is not drift."""
+    values = [1.0, 1.1, 0.9, 1.0] * 10
+    values[30], values[35], values[38] = 50.0, 80.0, 60.0
+    c = analysis.consistency(values)
+    assert abs(c["half_shift_ratio"]) < 0.05
+    assert abs(c["trend_over_run_ratio"]) < 0.05
+    # the mean-based version would report a large shift for the same data
+    mean_shift = (statistics.fmean(values[20:]) - statistics.fmean(values[:20])) / statistics.fmean(values)
+    assert mean_shift > 1.0
+
+
+def test_drift_significance():
+    import random
+    rng = random.Random(1)
+    noisy_stable = [rng.lognormvariate(0, 1) for _ in range(100)]   # long-tailed, but no drift
+    assert analysis.consistency(noisy_stable)["drift_detected"] is False
+
+    step = [rng.gauss(1.0, 0.1) for _ in range(50)] + [rng.gauss(1.5, 0.1) for _ in range(50)]
+    c = analysis.consistency(step)
+    assert c["drift_detected"] is True and c["drift_p_value"] < 0.01
+
+    assert analysis.drift_p_value(step) == analysis.drift_p_value(step)  # reproducible
+
+
+def test_theil_sen_on_long_series_is_bounded_and_correct():
+    values = [0.5 * i for i in range(5000)]  # thinned internally, slope stays exact
+    assert analysis.theil_sen_slope(values) == pytest.approx(0.5)
+
+
 def test_accuracy_vs_reference():
     acc = analysis.accuracy_vs_reference([9.0, 11.0, 10.5, 9.5], reference_a=10.0)
     assert acc["bias_a"] == pytest.approx(0.0)

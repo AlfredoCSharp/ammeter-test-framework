@@ -43,8 +43,15 @@ def run_summary(record: Dict[str, Any]) -> str:
             "95% CI": f"{_fmt(m['ci95_low'])} .. {_fmt(m['ci95_high'])}" if m.get("ci95_low") is not None else None,
             "outliers": m["outlier_count"], "out of range": m.get("out_of_range_count"),
         }]))
-        lines += ["", f"- Drift: slope {_fmt(c['trend_slope_a_per_sample'])} A/sample, "
-                      f"half-to-half shift {_fmt(c['half_shift_ratio'])}"]
+        if c.get("drift_detected") is None:
+            lines += ["", "- Drift: not enough samples to judge"]
+        else:
+            verdict = "**drift detected**" if c["drift_detected"] else "no significant drift"
+            over_run = c.get("trend_over_run_ratio")
+            lines += ["", f"- Drift: {verdict} (permutation test p = {c['drift_p_value']:.3f}); "
+                          f"half-to-half median shift {c['half_shift_ratio']:+.1%}, "
+                          f"Theil-Sen slope {_fmt(c['trend_slope_a_per_sample'])} A/sample"
+                          + (f" ({over_run:+.1%} of median over the run)" if over_run is not None else "")]
     else:
         lines.append("No valid measurements.")
     if "accuracy" in a:

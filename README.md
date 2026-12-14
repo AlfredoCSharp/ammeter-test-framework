@@ -22,7 +22,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 86 automated tests, about 6 s
+python -m pytest               # 89 automated tests, about 7 s
 ```
 
 ### Libraries
@@ -117,7 +117,7 @@ results/
     └── report.md                        the whole session in one page
 ```
 
-`run_id` looks like `20261213T104948_entes_0cdb291a`: UTC timestamp + ammeter + random suffix.
+`run_id` looks like `20261214T084456_entes_4478a206`: UTC timestamp + ammeter + random suffix.
 It's unique, sorts by time, and is readable.
 
 ### Metrics per run
@@ -126,7 +126,8 @@ It's unique, sorts by time, and is readable.
   coefficient of variation (CV), standard error, 95% confidence interval of the
   mean, outliers (|z| > 3), readings outside the expected range
 - **Timing:** planned vs. achieved frequency, interval jitter, maximum lateness, request latency
-- **Consistency:** drift (linear trend) and the shift between the first and second half of the run
+- **Consistency (drift):** robust, median-based estimates (Theil–Sen slope, first-half vs. second-half
+  median shift) plus a permutation test that says whether the drift is statistically significant
 - **Reliability:** success rate and failures by error type
 - **Accuracy** (only when `reference_current_a` is set): bias, relative bias, RMSE, MAE
 - **Verdict:** PASS/FAIL against `analysis.acceptance` (minimum success rate, maximum out-of-range readings)
@@ -147,8 +148,8 @@ a reference value.
 
 | Session | Command | Outcome |
 |---|---|---|
-| Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms. [Report](sample_results/comparisons/20261213T104959_1df1b7bf/report.md) |
-| Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261213T105013_a5c81ff8/report.md) |
+| Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms, no significant drift. [Report](sample_results/comparisons/20261214T084507_6d1b0db3/report.md) |
+| Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261214T084522_16f8502d/report.md) |
 
 ---
 
@@ -167,7 +168,7 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_emulators.py` | each device: protocol, readings within the physically possible range, unknown commands, a client that disconnects, port conflicts |
 | `test_client.py` | response parsing (empty, garbage, NaN, inf), connection refused, timeout on a hung device, retry logic |
 | `test_sampler.py` | sampling-plan arithmetic and validation, no drift (with a fake clock), handling of overruns, errors don't stop a run, real-time accuracy |
-| `test_analysis.py` | statistics against known values, outliers, drift, accuracy, comparison ranking |
+| `test_analysis.py` | statistics against known values, outliers, drift (including not mistaking outliers for drift), accuracy, comparison ranking |
 | `test_results_and_config.py` | archive round-trip, filters, unique IDs, corrupt index lines, atomic writes; config validation |
 | `test_faults.py` | each injected fault surfaces as the right error; reproducibility with a seed |
 | `test_framework.py` | end to end per ammeter, `run_all`, error simulation turns the verdict to FAIL, CLI |

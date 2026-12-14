@@ -1,13 +1,15 @@
 """
-Result analysis. Uses only the standard library (`statistics`, `math`).
+Result analysis. Uses only the standard library (`statistics`, `math`, `random`).
 
 - measurement statistics: mean, median, std dev, min, max, CV, 95% CI, outliers
 - timing statistics: achieved rate, jitter, latency
-- consistency: drift (linear trend) and first-half vs second-half shift
+- consistency: robust drift estimates (Theil-Sen slope, median half-shift)
+  and a permutation test that says whether the drift is significant
 - cross-ammeter comparison: precision ranking, reliability score, accuracy
   vs. an optional reference current, pairwise Welch t / Cohen's d
 """
 import math
+import random
 import statistics
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -81,16 +83,71 @@ def timing_stats(result: SamplingResult) -> Dict[str, Optional[float]]:
     }
 
 
+def theil_sen_slope(values: Sequence[float], max_points: int = 1500) -> float:
+    """
+    Robust trend: the median of the slopes between every pair of points.
+    Unlike least squares, a few extreme readings cannot tilt the line.
+    Long series are thinned evenly to keep the O(n^2) pair count bounded.
+    """
+    n = len(values)
+    step = max(1, math.ceil(n / max_points))
+    idx = range(0, n, step)
+    pts = [(i, values[i]) for i in idx]
+    slopes = [(y2 - y1) / (x2 - x1) for k, (x1, y1) in enumerate(pts) for (x2, y2) in pts[k + 1:]]
+    return statistics.median(slopes)
+
+
 def consistency(values: Sequence[float]) -> Dict[str, Optional[float]]:
-    """Drift over the run: slope of value vs. sample index and half-to-half shift."""
+    """
+    Drift over the run, using robust (median-based) statistics so that a few
+    outliers - common on long-tailed meters like Greenlee - are not mistaken
+    for drift:
+      trend_slope_a_per_sample  Theil-Sen slope of value vs. sample index
+      trend_over_run_ratio      that slope over the whole run, relative to the median
+      half_shift_ratio          (median of 2nd half - median of 1st half) / overall median
+    """
     n = len(values)
     if n < 4:
-        return {"trend_slope_a_per_sample": None, "half_shift_ratio": None}
-    slope, _ = statistics.linear_regression(range(n), values)
-    first, second = values[: n // 2], values[n // 2:]
-    mean_all = statistics.fmean(values)
-    shift = (statistics.fmean(second) - statistics.fmean(first)) / mean_all if mean_all else None
-    return {"trend_slope_a_per_sample": slope, "half_shift_ratio": shift}
+        return {"trend_slope_a_per_sample": None, "trend_over_run_ratio": None,
+                "half_shift_ratio": None, "drift_p_value": None, "drift_detected": None}
+    slope = theil_sen_slope(values)
+    median_all = statistics.median(values)
+    p_value = drift_p_value(values)
+    return {
+        "trend_slope_a_per_sample": slope,
+        "trend_over_run_ratio": slope * (n - 1) / median_all if median_all else None,
+        "half_shift_ratio": _half_shift(values) / median_all if median_all else None,
+        # A shift is only called drift if chance alone rarely produces one that large.
+        "drift_p_value": p_value,
+        "drift_detected": p_value < DRIFT_ALPHA,
+    }
+
+
+DRIFT_ALPHA = 0.05
+
+
+def _half_shift(values: Sequence[float]) -> float:
+    half = len(values) // 2
+    return statistics.median(values[half:]) - statistics.median(values[:half])
+
+
+def drift_p_value(values: Sequence[float], permutations: int = 999, seed: int = 12345) -> float:
+    """
+    Permutation test for drift. If the readings have no time order (no drift),
+    shuffling them changes nothing, so the observed half-to-half median shift
+    should look like a typical shuffled one. The p-value is the share of
+    shuffles whose |shift| is at least as large as the observed one.
+    Seeded, so the same data always gives the same p-value.
+    """
+    observed = abs(_half_shift(values))
+    rng = random.Random(seed)
+    pool = list(values)
+    at_least_as_extreme = 0
+    for _ in range(permutations):
+        rng.shuffle(pool)
+        if abs(_half_shift(pool)) >= observed:
+            at_least_as_extreme += 1
+    return (at_least_as_extreme + 1) / (permutations + 1)
 
 
 def analyze(result: SamplingResult, outlier_z: float = 3.0,
