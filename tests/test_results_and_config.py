@@ -94,7 +94,7 @@ def test_deep_merge_does_not_mutate():
     ({"ammeters": {"x": {"port": 1}}}, "needs 'port' and 'command'"),
     ({"ammeters": {"greenlee": {"expected_range_a": [10, 1]}}}, "expected_range_a"),
     ({"error_simulation": {"drop_probability": 1.5}}, "probability"),
-])
+], ids=["negative-count", "negative-retries", "port-too-high", "missing-command", "inverted-range", "probability-above-1"])
 def test_invalid_config_rejected(override, msg):
     with pytest.raises(ConfigError, match=msg):
         load_config(None, override)

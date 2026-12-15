@@ -11,13 +11,15 @@ def make_client(port, **kw):
     return AmmeterClient(AmmeterSpec("dut", port, b"CMD"), **kw)
 
 
-@pytest.mark.parametrize("raw, expected", [(b"1.5", 1.5), (b" 0.25\n", 0.25), (b"1e-3", 0.001)])
+@pytest.mark.parametrize("raw, expected", [(b"1.5", 1.5), (b" 0.25\n", 0.25), (b"1e-3", 0.001)],
+                         ids=["plain", "whitespace", "exponent"])
 @pytest.mark.unit
 def test_parse_valid(raw, expected):
     assert make_client(1).parse_response(raw) == expected
 
 
-@pytest.mark.parametrize("raw", [b"", b"abc", b"nan", b"inf", b"-inf", b"\x00\xff"])
+@pytest.mark.parametrize("raw", [b"", b"abc", b"nan", b"inf", b"-inf", b"\x00\xff"],
+                         ids=["empty", "text", "nan", "inf", "minus-inf", "binary"])
 @pytest.mark.unit
 def test_parse_invalid(raw):
     with pytest.raises(InvalidResponseError):

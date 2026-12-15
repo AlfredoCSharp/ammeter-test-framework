@@ -10,7 +10,7 @@ from src.testing.sampler import Sampler, SamplingConfigError, SamplingPlan
     (dict(duration_s=5, frequency_hz=10), (50, 10.0, 5.0)),
     (dict(count=50, duration_s=5, frequency_hz=10), (50, 10.0, 5.0)),
     (dict(duration_s=0.3, frequency_hz=10), (3, 10.0, 0.3)),
-])
+], ids=["count+frequency", "count+duration", "duration+frequency", "all-three-agree", "short-duration"])
 @pytest.mark.unit
 def test_plan_resolution(kwargs, expected):
     plan = SamplingPlan.resolve(**kwargs)
@@ -24,7 +24,7 @@ def test_plan_resolution(kwargs, expected):
     (dict(count=-1, frequency_hz=10), "positive"),
     (dict(count=10, frequency_hz=0), "positive"),
     (dict(count=2.5, frequency_hz=10), "integer"),
-])
+], ids=["only-count", "nothing", "all-three-disagree", "negative-count", "zero-frequency", "fractional-count"])
 @pytest.mark.unit
 def test_plan_rejects_bad_input(kwargs, msg):
     with pytest.raises(SamplingConfigError, match=msg):

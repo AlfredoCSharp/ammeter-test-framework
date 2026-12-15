@@ -15,6 +15,57 @@ emulators to show how the framework handles a misbehaving device.
 
 ---
 
+## Requirements checklist
+
+Every item of the [assignment](Exam/ammeter-test-specification.md) and where it is done.
+The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
+| Requirement | Where it is done | Verified by |
+|---|---|---|
+| Make `main.py` work and return data | `main.py`, fixes listed in [DESIGN.md §1](docs/DESIGN.md) | `test_regression.py` (one test per fixed bug) |
+| Document installed libraries | [Libraries](#libraries): only `pyyaml` is required | `test_regression_requirements_have_no_unused_heavy_libraries` |
+| **1. Unified measurement API** (3 ammeter types, consistent results) | `AmmeterClient.measure()` returns amperes or raises a typed `MeasurementError`; vendor details only in config | `test_client.py`, `test_emulators.py`, `test_framework.py` |
+| **2. Sampling**: count, duration, frequency, precise timing | `SamplingPlan` (any two of the three) and a drift-free `Sampler` on an absolute schedule | `test_sampler.py` (fake clock + real clock), `test_cli.py` |
+| **3. Analysis**: mean, median, std dev, min, max | `analysis.describe()` and more (CV, 95% CI, outliers, expected range) | `test_analysis.py`, `test_edge_cases.py` |
+| Bonus: visualisation, performance consistency | `src/reporting/plots.py`; drift via Theil-Sen slope and a permutation test | `test_analysis.py`, `test_edge_cases_integration.py` |
+| **4. Result management**: unique ID, metadata, retrieval, comparison | `ResultStore`: `run_id`, `result.json`, `index.jsonl`, `list`/`show`/`compare` | `test_results_and_config.py`, `test_cli.py` |
+| **5. Accuracy** (bonus): compare types, relative accuracy, most reliable | `analysis.compare()`: reliability score, Welch t, Cohen's d, accuracy vs a reference | `test_analysis.py`, `test_edge_cases.py` |
+| Comprehensive error handling | Typed errors, retries, timeouts, config validation, exit codes 0/1/2 ([DESIGN.md §4](docs/DESIGN.md)) | `test_client.py`, `test_cli.py`, `test_edge_cases*.py` |
+| Clear, informative reporting | `report.md` per run and per session, console summaries | `test_edge_cases.py`, `test_framework.py` |
+| Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
+| Bonus: error simulation | `src/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
+| Bonus: configuration-driven | `config/config.yaml`, validated at start-up | `test_results_and_config.py` |
+| Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_regression.py` |
+| Minimal dependencies, cross-platform | Standard library + `pyyaml`; CI on Windows, Ubuntu, macOS | GitHub Actions workflow |
+| README, sample results, design notes | This file, [sample_results/](sample_results/), [docs/DESIGN.md](docs/DESIGN.md) | - |
+
+---
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    cfg[config.yaml] --> fw[AmmeterTestFramework]
+    cli[run_tests.py] --> fw
+    fw -->|autostart| em[Emulators: Greenlee, ENTES, CIRCUTOR]
+    fw --> cl[AmmeterClient<br/>measure to amperes]
+    cl <-->|TCP, one request per reading| em
+    fw --> sm[Sampler<br/>drift-free schedule]
+    sm --> cl
+    sm --> an[analysis<br/>statistics, drift, timing]
+    an --> vd[Verdict<br/>PASS / FAIL]
+    an --> cmp[Comparison<br/>reliability, Welch t, Cohen d]
+    vd --> st[ResultStore<br/>result.json + index.jsonl]
+    cmp --> st
+    st --> rep[report.md and plots]
+    fi[FaultInjector<br/>optional] -.->|wraps| em
+```
+
+Each box is a module that can be used and tested on its own; see
+[docs/DESIGN.md](docs/DESIGN.md#2-architecture) for the reasoning.
+
+---
+
 ## Quick start
 
 Requires Python 3.10+ (developed and tested on Python 3.13, Windows 11).
@@ -153,7 +204,35 @@ a reference value.
 | Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms, no significant drift. [Report](sample_results/comparisons/20261214T084507_6d1b0db3/report.md) |
 | Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261214T084522_16f8502d/report.md) |
 
+One reading series (ENTES, 5 s at 20 Hz) and the cross-ammeter comparison from the normal session:
+
+![ENTES readings over time](sample_results/runs/20261214T084456_entes_4478a206/time_series.png)
+
+![Comparison of the three ammeters](sample_results/comparisons/20261214T084507_6d1b0db3/comparison.png)
+
+The three meters measure different ranges, so the left panel uses a log scale and the right panel divides each series by its own mean. Greenlee's long tail of high readings comes from dividing by a resistance as small as 0.1 ohm.
+
 ---
+
+## Test strategy
+
+The suite follows the test pyramid, with a marker for each layer
+(see [docs/TEST_PLAN.md](docs/TEST_PLAN.md) for the traceability table and the known gaps):
+
+| Layer | Marker | What it proves | Speed |
+|---|---|---|---|
+| Unit | `unit` | Logic is right without any network: statistics against known values, a fake clock for the sampler, parsing, config, archive on a temp folder | about 1 s |
+| Integration | `integration` | The client, framework and emulators work together over real TCP sockets on free ports, including rude devices and fault injection | about 15 s |
+| End to end | `e2e` | `python run_tests.py ...` as a subprocess: exit codes 0/1/2, options, output files | about 35 s |
+
+Two more markers cut across the layers: `regression` (a guard for each bug fixed
+in the provided code) and `slow` (needs the wall clock or starts subprocesses).
+
+How the tests stay reliable: the emulators run on ephemeral ports and results go to a
+temp folder, so tests never collide with each other or with a running demo; the
+emulators' random readings are checked by ranges and properties, not exact values;
+faults use seeds; timing logic is tested with a fake clock and only one test uses the
+real clock; and every CLI subprocess has a timeout so a hang fails instead of blocking.
 
 ## Tests
 
