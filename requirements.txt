@@ -6,3 +6,6 @@ matplotlib>=3.5
 
 # Tests
 pytest>=7.0
+
+# Optional - coverage report: python -m pytest --cov
+pytest-cov>=4.0

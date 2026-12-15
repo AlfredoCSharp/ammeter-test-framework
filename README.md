@@ -76,7 +76,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 205 automated tests, about 55 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 212 automated tests, about 55 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -86,6 +86,7 @@ python -m pytest               # 205 automated tests, about 55 s (about 15 s wit
 | `pyyaml` | reads `config/*.yaml` | **yes** (the only one I installed for this task) |
 | `matplotlib` | plots | optional: without it, plots are skipped with a warning |
 | `pytest` | test suite | only for running the tests |
+| `pytest-cov` | coverage report | optional: only for `python -m pytest --cov` |
 
 All statistics use the Python standard library (`statistics`, `math`), so
 `numpy`, `scipy`, `pandas` and `seaborn` from the original `requirements.txt`
@@ -271,6 +272,25 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_edge_cases.py` | boundary and degenerate inputs without network: statistics, `timing_stats`, Welch/Cohen, `compare`, sampler limits, verdict rules, report text, archive under failure |
 | `test_edge_cases_integration.py` | rude devices (reset, malformed replies), parallel clients and writers, all-failed session, a fourth ammeter, the shipped fault profile, plots and `report.md` |
 | `test_regression.py` | one test per bug fixed in the provided code (see DESIGN.md section 1) |
+
+---
+
+## Coverage
+
+```sh
+python -m pytest --cov            # coverage with branches, missing lines listed; fails below 90%
+python -m pytest --cov --cov-report=html   # browsable report in htmlcov/
+```
+
+Settings are in [.coveragerc](.coveragerc); a normal `python -m pytest` does not measure anything.
+At the time of writing: **94.5%** (line + branch) over `src/`, `Ammeters/`, `run_tests.py` and `main.py`,
+and CI fails below 90%. Two honest caveats:
+
+- Commands that the tests start as **subprocesses** (`test_cli.py`, the `main.py` demo test) are not
+  measured. That is why `main.py` shows 25% although a test runs it end to end, and why part of
+  `run_tests.py` shows as uncovered.
+- Coverage says which lines ran, not whether the assertions are good. The traceability table in
+  [docs/TEST_PLAN.md](docs/TEST_PLAN.md) is the check on what is actually verified.
 
 ---
 

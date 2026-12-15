@@ -282,3 +282,28 @@ def test_report_md_content_after_a_real_run(framework):
     text = open(record["directory"] + "/report.md", encoding="utf-8").read()
     assert record["run_id"] in text and "greenlee" in text and "10/10 succeeded" in text
     assert "mean [A]" in text and "Drift:" in text
+
+
+# -------------------------------------------- emulator lifecycle and reuse
+def test_starting_the_same_emulator_twice_returns_the_same_port(emulator_manager):
+    first = emulator_manager.start("entes", 0)
+    assert emulator_manager.start("entes", 0) == first and len(emulator_manager.emulators) == 1
+
+
+def test_framework_reuses_an_emulator_that_is_already_listening(emulator_manager, tmp_path, caplog):
+    """If something already listens on the configured port, the framework uses it and warns (by design)."""
+    external_port = emulator_manager.start("greenlee", 0)
+    overrides = ephemeral_overrides(tmp_path, ammeters={"greenlee": {"port": external_port}})
+    with caplog.at_level("WARNING"):
+        with AmmeterTestFramework(str(ROOT / "config/config.yaml"), overrides) as fw:
+            record = fw.run_test("greenlee")
+            assert fw.emulators.emulators == {}  # it did not start a second one
+    assert record["verdict"]["status"] == "PASS" and record["metadata"]["port"] == external_port
+    assert any("already listening" in r.message for r in caplog.records)
+
+
+def test_legacy_client_returns_none_on_an_empty_reply(rude_server, capsys):
+    from Ammeters.client import request_current_from_ammeter
+    port = rude_server(lambda conn: (conn.recv(1024), conn.close()))
+    assert request_current_from_ammeter(port, b"x", timeout=1.0) is None
+    assert "No data received" in capsys.readouterr().out

@@ -40,3 +40,23 @@ jobs:
 
       - name: Slow tests (CLI subprocesses, real-time sampling)
         run: python -m pytest -m slow -v
+
+  coverage:
+    name: coverage (ubuntu, Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Tests with coverage (fails below 90%, see .coveragerc)
+        run: python -m pytest --cov
+

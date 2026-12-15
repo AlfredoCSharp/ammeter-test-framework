@@ -7,3 +7,8 @@ __pycache__/
 venv/
 # live run output (curated examples are committed in sample_results/)
 results/
+
+# coverage output
+.coverage
+htmlcov/
+coverage.xml

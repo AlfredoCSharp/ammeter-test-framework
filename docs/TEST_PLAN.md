@@ -35,9 +35,9 @@ Design background: [DESIGN.md](DESIGN.md).
 
 | Level (marker) | What it means here | Where | Count | Speed |
 |---|---|---|---|---|
-| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 107 | about 1 s in total |
-| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 72 | about 15 s in total |
-| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (22 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 26 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
+| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 110 | about 1 s in total |
+| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 75 | about 15 s in total |
+| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (23 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 27 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
 
 Two cross-cutting markers: `slow` (wall-clock dependent or slow to start: the real-time sampler test and
 the whole of `test_cli.py`, one 2 kHz run) and `regression` (the 22
@@ -249,6 +249,7 @@ indirectly (a used port must fail to bind), and that matters on Windows.
 | TC-E2E-01 | CLI `run`, `list`, `show` work together (in-process) | `run -n 5 -f 50` for all ammeters; `list`; `show nope` | Exit 0 with a comparison in the output; list shows greenlee; unknown run gives 2 | `test_framework.py::test_cli_end_to_end` |
 | TC-E2E-02 | A run writes the documented files | 3 run folders with `result.json`, one comparison folder with `comparison.json` and `report.md`, 3 lines in `index.jsonl`, tag stored | All present; verdict PASS; tag `smoke` | `test_cli.py::test_run_all_writes_runs_comparison_and_index` |
 | TC-E2E-03 | `-a` can be repeated to choose a subset | `-a entes -a circutor` | Only those two archived and printed | `test_cli.py::test_run_subset_of_ammeters` |
+| TC-E2E-04 | The original `main.py` demo works (assignment step 0) | `python main.py` as a subprocess on its fixed ports 5000-5002 (skipped if they are busy) | Exit 0, a reading printed for each of the three ports, no error text | `test_cli.py::test_original_main_py_returns_data_from_all_three_ammeters` |
 
 ## 5. Gaps
 
@@ -266,7 +267,7 @@ covered, and the table above says so. They feed the next improvement steps.
 | G-7 | ~~Shipped fault profile not tested~~ **Closed** (TC-CFG-05). Only `config/error_simulation.yaml`; `config/config.yaml` is covered by TC-CFG-02 | - | - |
 | G-8 | CI workflow written (`.github/workflows/ci.yml`: Windows, Ubuntu, macOS x Python 3.10, 3.13). **Not yet verified**: the first run on GitHub has not happened, and only Windows / Python 3.13 has been run by hand. Real-time tests (`test_real_timing_is_close_to_plan`, 5% tolerance) may be flaky on shared CI runners | section 3 | Check the first run, then fix or relax what fails |
 | G-9 | ~~Fourth ammeter untested~~ **Closed** (TC-API-08) | - | - |
-| G-10 | No coverage measurement, so untested branches are not visible yet | whole plan | Optional coverage |
+| G-10 | ~~No coverage measurement~~ **Closed**: `python -m pytest --cov` (94.5% line+branch, CI fails below 90%). Not measured: subprocess runs (`test_cli.py`, the `main.py` test), so `main.py` shows 25% and `run_tests.py` 84% although both are exercised end to end. Biggest remaining uncovered code: the single-ammeter path of `run_tests.py` in-process, 5 lines in `base_ammeter.py` (abstract-method bodies, accept-loop `OSError`), `emulators.py` start-up timeout | whole plan | - |
 | G-11 | Boundary cases are mostly covered (count 1-2, 1 MHz plan, 2 kHz run, all-failed session). Still open: a very long run (thousands of samples, memory and time of the analysis), a non-`MeasurementError` exception inside the measure callable (it would abort the run; no test states that this is intended), a device that sends a partial number (`1.5` of `1.5e-3`) and cannot be told from a valid one | sections 4.2, 4.4 | Optional |
 
 ## 6. How to run

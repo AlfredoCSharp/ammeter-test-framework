@@ -331,3 +331,32 @@ def test_verdict_follows_the_configured_acceptance_criteria(framework):
     assert framework._verdict(_analysis(success_rate=0.5, out_of_range=2))["status"] == "PASS"
     assert framework._verdict(_analysis(success_rate=0.49))["status"] == "FAIL"
     assert framework._verdict(_analysis(out_of_range=3))["status"] == "FAIL"
+
+
+# ------------------------------------------------------- config / logger edges
+def test_config_file_must_be_a_mapping(tmp_path):
+    from src.utils.config import ConfigError, load_config
+    bad = tmp_path / "list.yaml"
+    bad.write_text("- just\n- a list\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="must be a mapping"):
+        load_config(bad)
+
+
+def test_config_without_any_ammeter_is_rejected():
+    from src.utils.config import ConfigError, load_config
+    with pytest.raises(ConfigError, match="at least one ammeter"):
+        load_config(None, {"ammeters": None})
+
+
+def test_logger_writes_every_level_to_the_file(tmp_path):
+    from pathlib import Path
+    from src.utils.logger import TestLogger
+    log = TestLogger("levels", log_dir=str(tmp_path))
+    log.debug("d-msg")
+    log.info("i-msg")
+    log.warning("w-msg")
+    log.error("e-msg")
+    log.close()
+    text = Path(log.log_file).read_text(encoding="utf-8")
+    for level, msg in (("DEBUG", "d-msg"), ("INFO", "i-msg"), ("WARNING", "w-msg"), ("ERROR", "e-msg")):
+        assert level in text and msg in text

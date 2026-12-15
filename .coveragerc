@@ -1,0 +1,17 @@
+# Used only when coverage is requested (python -m pytest --cov); plain pytest runs do not measure it.
+[run]
+source = .
+branch = True
+omit =
+    tests/*
+    examples/*
+    sample_results/*
+    .venv/*
+    venv/*
+
+[report]
+show_missing = True
+skip_covered = False
+fail_under = 90
+exclude_also =
+    pragma: no cover

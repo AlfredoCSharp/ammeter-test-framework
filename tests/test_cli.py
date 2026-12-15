@@ -231,3 +231,23 @@ def test_help_exits_0_and_lists_commands():
 def test_no_command_is_a_usage_error():
     proc = cli()
     assert proc.returncode == 2 and "usage:" in proc.stderr
+
+
+# ------------------------------------------------------------ the original demo
+def test_original_main_py_returns_data_from_all_three_ammeters():
+    """Assignment step zero: 'make the main.py script work and return data from the ammeters'.
+
+    main.py uses the fixed ports 5000-5002 on purpose (as the README documents), so the test
+    is skipped if something already listens there, for example a demo you started by hand.
+    """
+    from src.testing.emulators import port_is_listening
+    busy = [p for p in (5000, 5001, 5002) if port_is_listening("localhost", p)]
+    if busy:
+        pytest.skip(f"ports {busy} are in use")
+    env = dict(os.environ, PYTHONUTF8="1")
+    proc = subprocess.run([sys.executable, str(ROOT / "main.py")], cwd=ROOT, capture_output=True,
+                          text=True, encoding="utf-8", env=env, timeout=TIMEOUT_S)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    for port in (5000, 5001, 5002):
+        assert f"Received current measurement from port {port}:" in proc.stdout
+    assert "No data received" not in proc.stdout and "Invalid response" not in proc.stdout
