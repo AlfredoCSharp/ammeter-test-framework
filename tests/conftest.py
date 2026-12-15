@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
 
 from src.testing.emulators import EmulatorManager  # noqa: E402
 from src.testing.test_framework import AmmeterTestFramework  # noqa: E402
+from tests.hang_guard import hang_guard, pytest_configure  # noqa: E402,F401  (autouse guard + marker)
 
 # Physical bounds derived from each emulator's formula (see README).
 PHYSICAL_RANGES = {

@@ -35,7 +35,8 @@ The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md
 | Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
 | Bonus: error simulation | `src/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
 | Bonus: configuration-driven | `config/config.yaml`, validated at start-up | `test_results_and_config.py` |
-| Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_regression.py` |
+| Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_hang_guard.py` | the hang guard itself: a deliberately hanging test is killed fast, with the stuck stack in the output |
+| `test_regression.py` |
 | Minimal dependencies, cross-platform | Standard library + `pyyaml`; CI on Windows, Ubuntu, macOS | GitHub Actions workflow |
 | README, sample results, design notes | This file, [sample_results/](sample_results/), [docs/DESIGN.md](docs/DESIGN.md) | - |
 
@@ -75,7 +76,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 202 automated tests, about 50 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 205 automated tests, about 55 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -232,7 +233,7 @@ How the tests stay reliable: the emulators run on ephemeral ports and results go
 temp folder, so tests never collide with each other or with a running demo; the
 emulators' random readings are checked by ranges and properties, not exact values;
 faults use seeds; timing logic is tested with a fake clock and only one test uses the
-real clock; and every CLI subprocess has a timeout so a hang fails instead of blocking.
+real clock; and a hang guard (`tests/hang_guard.py`) ends the run with a stack dump if any test exceeds 60 s (`AMMETER_TEST_TIMEOUT` changes the limit, `@pytest.mark.hang_limit(n)` sets it per test), so a stuck test can never block the suite or CI. This matters here because the original bug in the provided code was a client that waited forever.
 
 ## Tests
 
