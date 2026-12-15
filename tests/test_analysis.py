@@ -7,6 +7,8 @@ from src.testing.sampler import Sample, SamplingPlan, SamplingResult
 
 VALUES = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
 
+pytestmark = pytest.mark.unit
+
 
 def test_describe_matches_reference_statistics():
     d = analysis.describe(VALUES)

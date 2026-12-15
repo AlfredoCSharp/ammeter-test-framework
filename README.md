@@ -156,9 +156,18 @@ a reference value.
 ## Tests
 
 ```sh
-python -m pytest            # whole suite
-python -m pytest -k faults  # one area
+python -m pytest                    # whole suite
+python -m pytest -m unit            # pure logic, no network (under 1 s)
+python -m pytest -m integration     # real sockets + emulators
+python -m pytest -m e2e             # the run_tests.py command line
+python -m pytest -m "not slow"      # skip wall-clock-dependent tests
+python -m pytest -m regression      # guards for the bugs fixed in the provided code
+python -m pytest -k faults          # one area, by name
 ```
+
+Every test carries one layer marker (`unit`, `integration` or `e2e`); a test
+without one makes the run stop at collection, and unknown markers are errors
+(`--strict-markers`). The markers are registered in `pytest.ini`.
 
 The full test plan, with a requirement-to-test traceability table and the list of known gaps, is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 

@@ -35,6 +35,8 @@ EMULATOR_CLASSES = {"greenlee": GreenleeAmmeter, "entes": EntesAmmeter, "circuto
 
 
 # ---------------------------------------------------------------- 1 ports
+@pytest.mark.regression
+@pytest.mark.unit
 def test_regression_main_ports_match_readme():
     """Fix 1: main.py started emulators on 5001-5003; the README/config say 5000-5002."""
     ports = [port for _, port, _ in main_demo.AMMETERS]
@@ -44,6 +46,8 @@ def test_regression_main_ports_match_readme():
 
 
 # ------------------------------------------------------------- 2 commands
+@pytest.mark.regression
+@pytest.mark.unit
 def test_regression_main_sends_full_commands():
     """Fix 2: main.py sent b'MEASURE_GREENLEE' etc.; the emulators only answer the full command."""
     for cls, _, command in main_demo.AMMETERS:
@@ -52,6 +56,8 @@ def test_regression_main_sends_full_commands():
 
 
 @pytest.mark.parametrize("name", list(COMMANDS))
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_short_command_is_rejected_full_command_works(emulator_manager, name):
     """Fix 2: the short command (as sent by the original main.py) must not yield a reading."""
     port = emulator_manager.start(name, 0)
@@ -61,6 +67,8 @@ def test_regression_short_command_is_rejected_full_command_works(emulator_manage
 
 
 # ------------------------------------------------------- 3 CIRCUTOR command
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_circutor_command_matches_readme(emulator_manager):
     """Fix 3: CIRCUTOR expected '... -get_measurement -current', contradicting the README."""
     assert CircutorAmmeter(0).get_current_command == b"MEASURE_CIRCUTOR -get_measurement"
@@ -70,6 +78,8 @@ def test_regression_circutor_command_matches_readme(emulator_manager):
 
 
 # --------------------------------------------- 4 unknown command: no hang
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_unknown_command_gets_reply_and_client_does_not_hang(emulator_manager):
     """Fix 4: on a bad command the server sent nothing, so a client without timeout blocked forever."""
     port = emulator_manager.start("greenlee", 0)
@@ -81,6 +91,8 @@ def test_regression_unknown_command_gets_reply_and_client_does_not_hang(emulator
     assert request_current_from_ammeter(port, b"typo", timeout=2.0) is None
 
 
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_clients_time_out_on_silent_device(silent_server):
     """Fix 4: the original client had no timeout and would block forever on a silent device."""
     started = time.perf_counter()
@@ -92,6 +104,8 @@ def test_regression_clients_time_out_on_silent_device(silent_server):
 
 
 # ------------------------------------------- 5 one bad client / exception
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_server_survives_exception_in_request_handler(emulator_manager):
     """Fix 5: an exception while serving one client killed the server thread; later clients got nothing."""
     port = emulator_manager.start("entes", 0)
@@ -111,6 +125,8 @@ def test_regression_server_survives_exception_in_request_handler(emulator_manage
     assert float(raw_request(port, COMMANDS["entes"])) > 0  # server is still alive
 
 
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_server_survives_connection_reset(emulator_manager):
     """Fix 5: a client that resets the connection must not take the device down."""
     port = emulator_manager.start("greenlee", 0)
@@ -122,6 +138,8 @@ def test_regression_server_survives_connection_reset(emulator_manager):
 
 
 # ---------------------------------------- 6 lifecycle: ready/stop/port 0
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_emulator_signals_ready_without_fixed_sleep():
     """Fix 6: start-up was awaited with time.sleep(5); now a `ready` event fires in milliseconds."""
     started = time.perf_counter()
@@ -133,6 +151,8 @@ def test_regression_emulator_signals_ready_without_fixed_sleep():
     emulator.stop()
 
 
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_emulator_can_be_stopped():
     """Fix 6: the original had no way to stop a server; stop() must free the port."""
     emulator = EntesAmmeter(0)
@@ -146,6 +166,8 @@ def test_regression_emulator_can_be_stopped():
     assert not port_is_listening("localhost", emulator.port)
 
 
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_startup_failure_is_recorded_not_a_silent_hang():
     """Fix 6: a bind failure (port taken) is recorded in startup_error and `ready` is still set."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
@@ -160,6 +182,8 @@ def test_regression_startup_failure_is_recorded_not_a_silent_hang():
 
 
 # ------------------------------------------------------ 7 legacy client
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_legacy_client_returns_value_and_none_on_bad_reply(emulator_manager, capsys):
     """Fix 7: client.py only printed and returned nothing; now it returns float, or None for bad replies."""
     port = emulator_manager.start("greenlee", 0)
@@ -170,6 +194,8 @@ def test_regression_legacy_client_returns_value_and_none_on_bad_reply(emulator_m
 
 
 # ------------------------------------------------------------- 8 logger
+@pytest.mark.regression
+@pytest.mark.unit
 def test_regression_logger_actually_writes_to_file(tmp_path):
     """Fix 8: TestLogger built a log path but attached no handler, so nothing was ever written."""
     log = TestLogger("regression", log_dir=str(tmp_path))
@@ -180,6 +206,8 @@ def test_regression_logger_actually_writes_to_file(tmp_path):
 
 
 # ----------------------------------------------- 9 framework stub / import
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_framework_imports_and_run_test_returns_a_result(framework):
     """Fix 9: test_framework.py raised NameError on import (Dict) and run_test was an empty stub."""
     module = importlib.import_module("src.testing.test_framework")
@@ -189,6 +217,8 @@ def test_regression_framework_imports_and_run_test_returns_a_result(framework):
 
 
 # ------------------------------------------------------ 10 example script
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_example_script_passes_ammeter_type_and_prints_results(tmp_path, monkeypatch, capsys):
     """Fix 10: examples/run_tests.py called run_test() without the ammeter type and printed nothing."""
     from examples import run_tests as example
@@ -209,6 +239,8 @@ def test_regression_example_script_passes_ammeter_type_and_prints_results(tmp_pa
 
 
 # ---------------------------------------------------- 11 print -> logging
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_emulators_log_instead_of_print(emulator_manager, capsys, caplog):
     """Fix 11: emulators print()ed on every request, flooding stdout; now they use logging (DEBUG)."""
     with caplog.at_level(logging.DEBUG, logger="Ammeters"):  # the CLI test may raise this logger to WARNING
@@ -220,6 +252,8 @@ def test_regression_emulators_log_instead_of_print(emulator_manager, capsys, cap
 
 
 # ------------------------------------------------------ 12 requirements
+@pytest.mark.regression
+@pytest.mark.unit
 def test_regression_requirements_have_no_unused_heavy_libraries():
     """Fix 12: requirements.txt listed numpy/scipy/pandas/seaborn, none used (spec: minimise dependencies)."""
     names = {re.split(r"[<>=\s#]", line.strip(), maxsplit=1)[0].lower()
@@ -230,6 +264,8 @@ def test_regression_requirements_have_no_unused_heavy_libraries():
 
 
 # --------------------------------------------- found while testing: IPv4
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_client_opens_ipv4_socket(emulator_manager, monkeypatch):
     """IPv6 delay: create_connection('localhost') tried ::1 first (~2 s per request on Windows); client must use AF_INET."""
     port = emulator_manager.start("greenlee", 0)
@@ -249,6 +285,8 @@ def test_regression_client_opens_ipv4_socket(emulator_manager, monkeypatch):
     assert time.perf_counter() - started < 1.0  # the original needed ~2 s per request on Windows
 
 
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_achieved_rate_is_not_throttled_by_connect_delay(emulator_manager):
     """IPv6 delay: the first full run achieved 0.5 Hz instead of the planned rate; 20 requests must be fast."""
     port = emulator_manager.start("entes", 0)
@@ -260,6 +298,8 @@ def test_regression_achieved_rate_is_not_throttled_by_connect_delay(emulator_man
 
 
 # ------------------------------------------ found while testing: KeyError
+@pytest.mark.regression
+@pytest.mark.integration
 def test_regression_unknown_ammeter_raises_config_error_listing_names(framework):
     """Unknown name raised a raw KeyError; it must be a ConfigError that lists the configured names."""
     with pytest.raises(ConfigError) as exc_info:

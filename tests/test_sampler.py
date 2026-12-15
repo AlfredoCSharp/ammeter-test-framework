@@ -11,6 +11,7 @@ from src.testing.sampler import Sampler, SamplingConfigError, SamplingPlan
     (dict(count=50, duration_s=5, frequency_hz=10), (50, 10.0, 5.0)),
     (dict(duration_s=0.3, frequency_hz=10), (3, 10.0, 0.3)),
 ])
+@pytest.mark.unit
 def test_plan_resolution(kwargs, expected):
     plan = SamplingPlan.resolve(**kwargs)
     assert (plan.count, plan.frequency_hz, plan.duration_s) == pytest.approx(expected)
@@ -24,6 +25,7 @@ def test_plan_resolution(kwargs, expected):
     (dict(count=10, frequency_hz=0), "positive"),
     (dict(count=2.5, frequency_hz=10), "integer"),
 ])
+@pytest.mark.unit
 def test_plan_rejects_bad_input(kwargs, msg):
     with pytest.raises(SamplingConfigError, match=msg):
         SamplingPlan.resolve(**kwargs)
@@ -41,6 +43,7 @@ class FakeClock:
         self.now += s
 
 
+@pytest.mark.unit
 def test_samples_follow_absolute_schedule_without_drift():
     clock = FakeClock()
 
@@ -54,6 +57,7 @@ def test_samples_follow_absolute_schedule_without_drift():
     assert all(s.latency_s == pytest.approx(0.03) for s in result.samples)
 
 
+@pytest.mark.unit
 def test_overrun_runs_next_sample_immediately_and_is_recorded():
     clock = FakeClock()
 
@@ -66,6 +70,7 @@ def test_overrun_runs_next_sample_immediately_and_is_recorded():
     assert lateness == pytest.approx([0.0, 0.15, 0.3])
 
 
+@pytest.mark.unit
 def test_errors_are_recorded_and_sampling_continues():
     clock = FakeClock()
     seq = iter([1.0, AmmeterTimeoutError("t/o"), 3.0])
@@ -81,6 +86,8 @@ def test_errors_are_recorded_and_sampling_continues():
     assert len(result.errors) == 1 and "AmmeterTimeoutError" in result.errors[0].error
 
 
+@pytest.mark.integration
+@pytest.mark.slow
 def test_real_timing_is_close_to_plan():
     """Wall-clock check with a trivial measurement: rate within 5% of the plan."""
     result = Sampler(lambda: 1.0).run(SamplingPlan.resolve(count=21, frequency_hz=50))

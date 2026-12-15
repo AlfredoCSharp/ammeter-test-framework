@@ -81,3 +81,13 @@ def silent_server():
     for c in conns:
         c.close()
     srv.close()
+
+
+LAYERS = {"unit", "integration", "e2e"}
+
+
+def pytest_collection_modifyitems(items):
+    """Every test must say which layer it belongs to, so `-m unit` etc. never miss a test."""
+    missing = [i.nodeid for i in items if not LAYERS & {m.name for m in i.iter_markers()}]
+    if missing:
+        raise pytest.UsageError("Tests without a layer marker (unit/integration/e2e): " + ", ".join(missing))

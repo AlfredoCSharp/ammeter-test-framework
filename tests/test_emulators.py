@@ -5,6 +5,8 @@ from Ammeters.base_ammeter import UNKNOWN_COMMAND_RESPONSE
 from src.testing.emulators import EmulatorStartupError
 from tests.conftest import COMMANDS, PHYSICAL_RANGES, raw_request
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize("name", list(COMMANDS))
 def test_emulator_returns_number_within_physical_range(emulator_manager, name):

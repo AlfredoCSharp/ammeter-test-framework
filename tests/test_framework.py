@@ -10,6 +10,7 @@ from src.utils.config import ConfigError
 from tests.conftest import ROOT, ephemeral_overrides
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("ammeter", ["greenlee", "entes", "circutor"])
 def test_run_test_passes_and_is_archived(framework, ammeter):
     record = framework.run_test(ammeter)
@@ -26,11 +27,13 @@ def test_run_test_passes_and_is_archived(framework, ammeter):
     assert Path(record["directory"], "report.md").exists()
 
 
+@pytest.mark.integration
 def test_sampling_overrides(framework):
     record = framework.run_test("greenlee", total_duration_seconds=0.2, sampling_frequency_hz=25)
     assert record["metadata"]["sampling_plan"]["count"] == 5
 
 
+@pytest.mark.integration
 def test_run_all_produces_comparison(framework):
     summary = framework.run_all()
     assert set(summary["verdicts"]) == {"greenlee", "entes", "circutor"}
@@ -41,11 +44,13 @@ def test_run_all_produces_comparison(framework):
     assert len(framework.store.list_runs()) == 3
 
 
+@pytest.mark.integration
 def test_unknown_ammeter(framework):
     with pytest.raises(ConfigError, match="Unknown ammeter"):
         framework.run_test("fluke")
 
 
+@pytest.mark.integration
 def test_error_simulation_fails_verdict_and_classifies_errors(tmp_path):
     overrides = ephemeral_overrides(
         tmp_path,
@@ -62,6 +67,7 @@ def test_error_simulation_fails_verdict_and_classifies_errors(tmp_path):
     assert record["metadata"]["error_simulation"]["profile"]["drop_probability"] == 0.3
 
 
+@pytest.mark.integration
 def test_spikes_are_flagged_out_of_range(tmp_path):
     overrides = ephemeral_overrides(
         tmp_path, error_simulation={"enabled": True, "spike_probability": 1.0, "spike_factor": 1000.0})
@@ -71,6 +77,7 @@ def test_spikes_are_flagged_out_of_range(tmp_path):
     assert record["verdict"]["status"] == "FAIL"
 
 
+@pytest.mark.integration
 def test_reference_current_enables_accuracy(tmp_path):
     overrides = ephemeral_overrides(tmp_path, analysis={"reference_current_a": 100.0})
     with AmmeterTestFramework(str(ROOT / "config/config.yaml"), overrides) as fw:
@@ -78,6 +85,7 @@ def test_reference_current_enables_accuracy(tmp_path):
     assert "bias_a" in record["analysis"]["accuracy"]
 
 
+@pytest.mark.e2e
 def test_cli_end_to_end(tmp_path, capsys):
     import yaml
     cfg = tmp_path / "cfg.yaml"

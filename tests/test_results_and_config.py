@@ -3,6 +3,8 @@ import pytest
 from src.testing.results import ResultStore, new_run_id
 from src.utils.config import DEFAULT_CONFIG, ConfigError, deep_merge, load_config
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------- result store
 def _record(ammeter, mean, tags=()):

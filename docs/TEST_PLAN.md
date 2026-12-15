@@ -33,14 +33,23 @@ Design background: [DESIGN.md](DESIGN.md).
 
 ## 2. Test levels
 
-| Level | What it means here | Files | Speed |
-|---|---|---|---|
-| **Unit** | One module with no network: pure functions and classes, fake clock, monkeypatched I/O | `test_analysis.py`, `test_sampler.py` (all but the last test), `test_results_and_config.py`, parsing/retry tests in `test_client.py`, `test_faults.py::test_fault_sequence_is_reproducible_with_seed`, `test_faults.py::test_inactive_profile` | milliseconds |
-| **Integration (real sockets)** | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, the socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | about 0.1 s each |
-| **End to end (CLI)** | The `run_tests.py` entry point, called as `run_tests.main([...])` in-process | `test_framework.py::test_cli_end_to_end` only | about 1 s |
+| Level (marker) | What it means here | Where | Count | Speed |
+|---|---|---|---|---|
+| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 61 | under 1 s in total |
+| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 49 | about 0.1 s each |
+| **End to end** (`e2e`) | The `run_tests.py` entry point, called as `run_tests.main([...])` in-process | `test_framework.py::test_cli_end_to_end` | 1 | about 0.5 s |
 
-The levels are **not yet separated by pytest markers**; that is a planned step
-(see gaps). Today you pick tests by file or with `-k`.
+Two cross-cutting markers: `slow` (wall-clock dependent; today only
+`test_sampler.py::test_real_timing_is_close_to_plan`) and `regression` (the 22
+bug-fix guards in `test_regression.py`). They combine with a layer, for example
+`pytest -m "integration and not slow"`.
+
+How it is enforced: the markers are registered in `pytest.ini` with
+`--strict-markers` (a typo in a marker is an error), and a hook in
+`tests/conftest.py` stops collection if any test has no layer marker, so
+`-m unit`, `-m integration` and `-m e2e` always add up to the whole suite.
+The e2e layer is still a single in-process test; real subprocess tests are
+gap G-2.
 
 Test data: the emulators generate random values, so tests assert **ranges and
 properties**, not exact numbers. Exact numbers are only used on fixed inputs
@@ -236,7 +245,7 @@ covered, and the table above says so. They feed the next improvement steps.
 
 | ID | Gap | Rows | Planned step |
 |---|---|---|---|
-| G-1 | No pytest markers; unit, integration and e2e levels cannot be run separately | section 2 | Markers and test layers |
+| G-1 | ~~No pytest markers~~ **Closed**: layer markers are registered and enforced (section 2). Still open: tests live in flat files, not in `unit/`, `integration/`, `e2e/` folders | section 2 | - |
 | G-2 | CLI is tested by one test only: no `-d`, no `compare`, no `show` of a valid run, no `-a`, `-t`, `--no-plots`, no exit code 1, exit code 2 only for `show nope`; the CLI is run in-process, never as a real subprocess | TC-SAMP-07, TC-RES-09, TC-ERR-14, TC-ERR-15 | End-to-end CLI tests |
 | G-3 | Missing unit tests for `timing_stats`, `welch_t` and `cohens_d` on different series, `compare` with a missing reference or a single meter, and each verdict rule alone | TC-TIME-05, TC-ACC-06, TC-ERR-17 | Edge cases |
 | G-4 | Visualisation and reports are untested: plots are disabled in every fixture, the matplotlib-missing path is not exercised, `report.md` content is not checked | TC-VIS-01, TC-VIS-02, TC-VIS-03 | Edge cases (and coverage) |
