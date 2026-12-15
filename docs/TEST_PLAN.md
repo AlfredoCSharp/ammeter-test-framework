@@ -57,7 +57,7 @@ properties**, not exact numbers. Exact numbers are only used on fixed inputs
 
 **Entry (start a test run)**
 
-- Python 3.10+ and `pip install -r requirements.txt` done (`pyyaml`,
+- Python 3.10+ and `pip install -r requirements.txt` done (CI does this on every push) (`pyyaml`,
   `pytest`; `matplotlib` optional).
 - No other process is needed. Tests use free ports and a temp results folder,
   so a running `main.py` on 5000-5002 does not interfere.
@@ -263,7 +263,7 @@ covered, and the table above says so. They feed the next improvement steps.
 | G-5 | Archive: a crash during a write and concurrent writers in one process are tested. Still open: several *processes* writing to one results folder (the lock is per process), a disk-full condition, two runs with an identical ID | TC-RES-10, TC-RES-12 | Edge cases / design decision |
 | G-6 | No hang or timeout guard: a stuck test would block the suite and CI until the job limit | TC-ERR-16 | Hang/timeout guard |
 | G-7 | ~~Shipped fault profile not tested~~ **Closed** (TC-CFG-05). Only `config/error_simulation.yaml`; `config/config.yaml` is covered by TC-CFG-02 | - | - |
-| G-8 | No CI: the suite has only been run on Windows 11 / Python 3.13, while the spec asks for cross-platform compatibility | section 3 | CI matrix (Windows, Ubuntu, macOS) |
+| G-8 | CI workflow written (`.github/workflows/ci.yml`: Windows, Ubuntu, macOS x Python 3.10, 3.13). **Not yet verified**: the first run on GitHub has not happened, and only Windows / Python 3.13 has been run by hand. Real-time tests (`test_real_timing_is_close_to_plan`, 5% tolerance) may be flaky on shared CI runners | section 3 | Check the first run, then fix or relax what fails |
 | G-9 | ~~Fourth ammeter untested~~ **Closed** (TC-API-08) | - | - |
 | G-10 | No coverage measurement, so untested branches are not visible yet | whole plan | Optional coverage |
 | G-11 | Boundary cases are mostly covered (count 1-2, 1 MHz plan, 2 kHz run, all-failed session). Still open: a very long run (thousands of samples, memory and time of the analysis), a non-`MeasurementError` exception inside the measure callable (it would abort the run; no test states that this is intended), a device that sends a partial number (`1.5` of `1.5e-3`) and cannot be told from a valid one | sections 4.2, 4.4 | Optional |

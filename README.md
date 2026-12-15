@@ -1,5 +1,7 @@
 # Ammeter Test Framework
 
+[![tests](https://github.com/AlfredoCSharp/ammeter-test-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/AlfredoCSharp/ammeter-test-framework/actions/workflows/ci.yml)
+
 A configuration-driven Python framework for testing current-measurement devices.
 It drives three emulated ammeters (Greenlee, ENTES, CIRCUTOR) through **one
 unified API**, samples them on a precise schedule, analyses the readings,
@@ -168,6 +170,8 @@ python -m pytest -k faults          # one area, by name
 Every test carries one layer marker (`unit`, `integration` or `e2e`); a test
 without one makes the run stop at collection, and unknown markers are errors
 (`--strict-markers`). The markers are registered in `pytest.ini`.
+
+Continuous integration ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the suite on Windows, Ubuntu and macOS with Python 3.10 and 3.13 on every push and pull request.
 
 The full test plan, with a requirement-to-test traceability table and the list of known gaps, is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
