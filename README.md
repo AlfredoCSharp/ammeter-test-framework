@@ -22,7 +22,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 89 automated tests, about 7 s
+python -m pytest               # 111 automated tests, about 9 s
 ```
 
 ### Libraries
@@ -160,6 +160,8 @@ python -m pytest            # whole suite
 python -m pytest -k faults  # one area
 ```
 
+The full test plan, with a requirement-to-test traceability table and the list of known gaps, is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
 The emulators run on free (ephemeral) ports and results go to a temp folder,
 so the tests never clash with a running `main.py` and leave nothing behind.
 
@@ -172,6 +174,7 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_results_and_config.py` | archive round-trip, filters, unique IDs, corrupt index lines, atomic writes; config validation |
 | `test_faults.py` | each injected fault surfaces as the right error; reproducibility with a seed |
 | `test_framework.py` | end to end per ammeter, `run_all`, error simulation turns the verdict to FAIL, CLI |
+| `test_regression.py` | one test per bug fixed in the provided code (see DESIGN.md section 1) |
 
 ---
 

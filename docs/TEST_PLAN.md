@@ -1,0 +1,257 @@
+# Test plan
+
+This plan says **what is tested, how, and what is not tested yet**. Every row
+of the traceability table points to a real test function. Where a requirement
+has no test, the row says `GAP` and the gap is listed at the end. Nothing is
+claimed that does not exist.
+
+Source of requirements: [Exam/ammeter-test-specification.md](../Exam/ammeter-test-specification.md).
+Design background: [DESIGN.md](DESIGN.md).
+
+## 1. Scope
+
+**In scope (the system under test, SUT)**
+
+- The framework in `src/` (client, sampler, analysis, result archive, config,
+  fault injection, reporting) and the CLI `run_tests.py`.
+- The three provided emulators in `Ammeters/` (Greenlee, ENTES, CIRCUTOR),
+  because the spec says to fix them if they are broken. They are tested as
+  devices under test, and the fixes are guarded by regression tests.
+
+**Out of scope**
+
+- Real hardware. Only emulators exist. Real devices would need a persistent
+  connection and protocol framing (see DESIGN.md section 7).
+- Accuracy against a physical truth. The emulators draw random values
+  and do not measure a shared current, so "accuracy" can only be tested
+  against a *configured* reference value (DESIGN.md, "Accuracy assessment").
+- The statistical correctness of the Greenlee/ENTES/CIRCUTOR formulas beyond
+  "readings stay inside the physically possible range".
+- Performance and load testing beyond the timing checks in section 3.
+- Visual quality of the plots (only their existence can be checked).
+- Security (the emulators listen on localhost only and take no secrets).
+
+## 2. Test levels
+
+| Level | What it means here | Files | Speed |
+|---|---|---|---|
+| **Unit** | One module with no network: pure functions and classes, fake clock, monkeypatched I/O | `test_analysis.py`, `test_sampler.py` (all but the last test), `test_results_and_config.py`, parsing/retry tests in `test_client.py`, `test_faults.py::test_fault_sequence_is_reproducible_with_seed`, `test_faults.py::test_inactive_profile` | milliseconds |
+| **Integration (real sockets)** | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, the socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | about 0.1 s each |
+| **End to end (CLI)** | The `run_tests.py` entry point, called as `run_tests.main([...])` in-process | `test_framework.py::test_cli_end_to_end` only | about 1 s |
+
+The levels are **not yet separated by pytest markers**; that is a planned step
+(see gaps). Today you pick tests by file or with `-k`.
+
+Test data: the emulators generate random values, so tests assert **ranges and
+properties**, not exact numbers. Exact numbers are only used on fixed inputs
+(statistics, the sampler with a fake clock). Fault injection uses seeds.
+
+## 3. Entry and exit criteria
+
+**Entry (start a test run)**
+
+- Python 3.10+ and `pip install -r requirements.txt` done (`pyyaml`,
+  `pytest`; `matplotlib` optional).
+- No other process is needed. Tests use free ports and a temp results folder,
+  so a running `main.py` on 5000-5002 does not interfere.
+
+**Exit (the build is acceptable)**
+
+- `python -m pytest` finishes with **0 failures and 0 errors**.
+- No test is skipped silently (`-ra` in `pytest.ini` lists every skip).
+- Every requirement in the table below is either covered or listed as a gap.
+- The suite runs in well under a minute (about 10 s today).
+- Known weaker point: the real-time test
+  `test_sampler.py::test_real_timing_is_close_to_plan` depends on the machine
+  scheduler (5% tolerance). If it fails on a loaded machine, re-run before
+  suspecting the code.
+
+## 4. Traceability table
+
+Test function = `tests/<file>::<function>`. "Params" means the test is
+parametrised (one row per case in the output).
+
+### 4.1 Unified measurement API (spec 1)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-API-01 | One interface works with all three ammeters | Real client talks to Greenlee through `AmmeterClient.measure()` | A positive float | `test_client.py::test_real_emulator_roundtrip` |
+| TC-API-02 | Same, for all three types, through the framework | `run_test` for greenlee, entes, circutor (params) | Verdict PASS, 10 samples, same record structure, archived | `test_framework.py::test_run_test_passes_and_is_archived` |
+| TC-API-03 | Vendor differences live in configuration | Spec built from a config block | Port, command (bytes) and range come from config | `test_client.py::test_spec_from_config_encodes_command` |
+| TC-API-04 | Consistent result reporting | Response parsing | Valid text becomes a float | `test_client.py::test_parse_valid` (params) |
+| TC-API-05 | Consistent reporting of failures | Empty, garbage, NaN, inf replies | `InvalidResponseError` | `test_client.py::test_parse_invalid` (params) |
+| TC-API-06 | Protocol of each device | Reply is a number inside the physical range; values vary | In range, not constant | `test_emulators.py::test_emulator_returns_number_within_physical_range`, `::test_emulator_values_vary_between_requests` (params) |
+| TC-API-07 | Run all ammeters and compare in one call | `run_all` | 3 verdicts, 3 pairwise rows, comparison file, 3 archived runs | `test_framework.py::test_run_all_produces_comparison` |
+| TC-API-08 | Adding a fourth ammeter without changing framework code | - | **GAP** (see G-9) | - |
+
+### 4.2 Measurement sampling (spec 2)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-SAMP-01 | Configurable number of measurements | Plan from count + frequency or count + duration | count 50, 10 Hz, 5 s | `test_sampler.py::test_plan_resolution` (params) |
+| TC-SAMP-02 | Configurable total duration | Plan from duration + frequency | count derived (50, or 3 for 0.3 s) | `test_sampler.py::test_plan_resolution` (params) |
+| TC-SAMP-03 | Configurable frequency | Plan from count + duration | Frequency derived: 10 Hz | `test_sampler.py::test_plan_resolution` (params) |
+| TC-SAMP-04 | Bad plans are rejected | Only one value, none, all three that disagree, negative, zero, non-integer count | `SamplingConfigError` with a clear message | `test_sampler.py::test_plan_rejects_bad_input` (params) |
+| TC-SAMP-05 | Overrides reach the framework | Duration 0.2 s at 25 Hz | Plan count = 5 | `test_framework.py::test_sampling_overrides` |
+| TC-SAMP-06 | A failed sample does not stop sampling | Timeout in the middle of a run | Values `[1.0, 3.0]`, one error recorded | `test_sampler.py::test_errors_are_recorded_and_sampling_continues` |
+| TC-SAMP-07 | Sampling count, duration or frequency from the CLI (`-n`, `-d`, `-f`) | Only `-n` and `-f` are used in the CLI test | **GAP** for `-d` (see G-2) | `test_framework.py::test_cli_end_to_end` (partial) |
+
+### 4.3 Precise timing (spec 2, "precise timing and data collection")
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-TIME-01 | No drift: request latency does not accumulate | Fake clock, 30 ms latency, 100 ms period | Start times exactly `i * 0.1` s | `test_sampler.py::test_samples_follow_absolute_schedule_without_drift` |
+| TC-TIME-02 | Overrun handling | Fake clock, requests slower than the period | Next sample runs at once; lateness recorded `[0, 0.15, 0.3]` | `test_sampler.py::test_overrun_runs_next_sample_immediately_and_is_recorded` |
+| TC-TIME-03 | Real-time rate | 21 samples at 50 Hz, wall clock | Achieved rate within 5% of 50 Hz | `test_sampler.py::test_real_timing_is_close_to_plan` |
+| TC-TIME-04 | Connection delay does not throttle the rate (IPv6 bug) | 20 real requests | Done in under 2 s | `test_regression.py::test_regression_achieved_rate_is_not_throttled_by_connect_delay` |
+| TC-TIME-05 | `timing_stats` values (achieved Hz, jitter, lateness, latency) are correct | Only used indirectly | **GAP** (see G-3) | - |
+
+### 4.4 Result analysis (spec 3)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-STAT-01 | Mean, median, std dev, min, max | Known data set `[2,4,4,4,5,5,7,9]` | mean 5, median 4.5, sample std dev, min 2, max 9, range 7, CV, CI contains the mean | `test_analysis.py::test_describe_matches_reference_statistics` |
+| TC-STAT-02 | Empty and single-value series | `describe([])`, `describe([3.0])` | `{"count": 0}`; std dev 0, CI `None` | `test_analysis.py::test_describe_edge_cases` |
+| TC-STAT-03 | Outliers and expected-range validation | One value of 50 in 20 ones | 1 outlier, 1 out of range | `test_analysis.py::test_outliers_and_range` |
+| TC-STAT-04 | 95% confidence interval uses Student-t | Critical values for df 1, 11, 10000 | 12.706, 2.179, 1.96 | `test_analysis.py::test_t_critical` |
+| TC-STAT-05 | Reliability section (success rate, error types) | 3 good + 1 timeout | Success rate 0.75, `{"AmmeterTimeoutError": 1}` | `test_analysis.py::test_analyze_reliability_section` |
+| TC-STAT-06 | Statistics on real emulator data are plausible | min <= median <= max, min <= mean <= max | Holds for all 3 ammeters | `test_framework.py::test_run_test_passes_and_is_archived` (params) |
+| TC-DRIFT-01 | Performance consistency (drift) is detected | Rising series 0..19 vs. constant series | Slope 1.0; slope 0.0 | `test_analysis.py::test_consistency_detects_drift` |
+| TC-DRIFT-02 | Outliers are not mistaken for drift | Stable signal with 3 huge late spikes | Robust shift < 5% (mean-based shift would be > 100%) | `test_analysis.py::test_consistency_is_not_fooled_by_outliers` |
+| TC-DRIFT-03 | Drift significance (permutation test) | Long-tailed stable data vs. a step change | No drift reported; drift with p < 0.01; same answer twice | `test_analysis.py::test_drift_significance` |
+| TC-DRIFT-04 | Theil-Sen slope on a long series | 5000 points, slope 0.5 | Slope 0.5 (series is thinned internally) | `test_analysis.py::test_theil_sen_on_long_series_is_bounded_and_correct` |
+| TC-VIS-01 | Visualisation (bonus): plots are created | Plots are switched off in every test fixture | **GAP** (see G-4) | - |
+| TC-VIS-02 | Plots are skipped with a warning when matplotlib is missing | - | **GAP** (see G-4) | - |
+| TC-VIS-03 | Text report (`report.md`) is written | File exists after a run | `report.md` exists | `test_framework.py::test_run_test_passes_and_is_archived` (existence only; content not checked, see G-4) |
+
+### 4.5 Result management (spec 4)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-RES-01 | Unique ID per run | 500 generated IDs | All different | `test_results_and_config.py::test_run_ids_are_unique` |
+| TC-RES-02 | Archive, list and load round trip | Save two runs, list, filter by ammeter and tag, load | Same runs returned; mean preserved; `schema_version` 1 | `test_results_and_config.py::test_save_list_load_roundtrip` |
+| TC-RES-03 | Metadata stored | Sampling plan and analysis reloaded from disk | `metadata.sampling_plan.count` = 10; analysis equals the in-memory one | `test_framework.py::test_run_test_passes_and_is_archived` |
+| TC-RES-04 | Metadata stored: fault profile | Error simulation on | `metadata.error_simulation.profile.drop_probability` = 0.3 | `test_framework.py::test_error_simulation_fails_verdict_and_classifies_errors` |
+| TC-RES-05 | Easy retrieval: by short suffix; missing ID | Load with the last 8 characters; load an unknown ID | Run found; `FileNotFoundError` | `test_results_and_config.py::test_load_by_unique_suffix_and_missing` |
+| TC-RES-06 | Comparison of historical runs | `compare_runs` on two stored runs | Rows with means 1.0 and 2.0 | `test_results_and_config.py::test_compare_runs` |
+| TC-RES-07 | Robust archive: corrupt index line | Garbage line appended to `index.jsonl` | Skipped; 1 run still listed | `test_results_and_config.py::test_corrupt_index_line_is_skipped` |
+| TC-RES-08 | Robust archive: atomic writes | After saving | No `*.tmp` file left | `test_results_and_config.py::test_no_temp_files_left` |
+| TC-RES-09 | Comparison of runs through the CLI (`compare`), `show` on a valid ID, `list` filters | Only `list` and `show nope` are exercised | **GAP** (see G-2) | `test_framework.py::test_cli_end_to_end` (partial) |
+| TC-RES-10 | A crash in the middle of a write leaves no half-written result | Only "no temp files after success" is checked | **GAP** (see G-5) | - |
+
+### 4.6 Accuracy and cross-ammeter comparison (spec 5, bonus)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-ACC-01 | Accuracy against a known reference (bias, RMSE) | Values `[9, 11, 10.5, 9.5]`, reference 10 | Bias 0; RMSE as computed by hand | `test_analysis.py::test_accuracy_vs_reference` |
+| TC-ACC-02 | Reference in the config switches accuracy on | `reference_current_a: 100` | `accuracy.bias_a` present | `test_framework.py::test_reference_current_enables_accuracy` |
+| TC-ACC-03 | Most precise / reliable / accurate meter is identified | One tight and one noisy series | "precise" wins all three | `test_analysis.py::test_compare_ranks_precise_meter_first` |
+| TC-ACC-04 | Pairwise statistics (Welch t, Cohen's d) | Identical series | Both 0 | `test_analysis.py::test_identical_series_agree` |
+| TC-ACC-05 | Reliability score | Perfect run; run with only failures | 100; 0 | `test_analysis.py::test_reliability_score_bounds` |
+| TC-ACC-06 | Pairwise statistics are right for *different* series (known t and d) | Only identical series are tested | **GAP** (see G-3) | - |
+
+### 4.7 Error handling (evaluation criterion 3)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-ERR-01 | Device unreachable | Port with no listener | `AmmeterConnectionError` | `test_client.py::test_connection_refused` |
+| TC-ERR-02 | Device hangs | Server accepts and stays silent; 0.2 s timeout | `AmmeterTimeoutError` | `test_client.py::test_timeout_on_silent_device` |
+| TC-ERR-03 | Retry logic | Fails twice, then succeeds | Returns 3.3 | `test_client.py::test_retries_then_succeeds` |
+| TC-ERR-04 | Retries exhausted | Always fails, `retries=1` | Last error raised after 2 calls | `test_client.py::test_retries_exhausted_raises_last_error` |
+| TC-ERR-05 | Unknown or short command | Three bad payloads | Reply `ERROR: unknown command`, no hang | `test_emulators.py::test_unknown_command_gets_error_reply_not_a_hang` (params) |
+| TC-ERR-06 | A bad client cannot take the device down | Connect and leave without sending | Next request works | `test_emulators.py::test_server_survives_client_that_disconnects_without_sending` |
+| TC-ERR-07 | Port already in use | Second emulator on a used port | `EmulatorStartupError: already in use` | `test_emulators.py::test_port_already_in_use_is_reported_clearly` |
+| TC-ERR-08 | Unknown emulator name | `start("fluke")` | `EmulatorStartupError` | `test_emulators.py::test_unregistered_emulator_name` |
+| TC-ERR-09 | Unknown ammeter in `run_test` | `run_test("fluke")` | `ConfigError` | `test_framework.py::test_unknown_ammeter` |
+| TC-ERR-10 | Errors are classified and the verdict fails | Drops and corruption at random | FAIL; success rate between 0 and 1; failures typed `InvalidResponseError` | `test_framework.py::test_error_simulation_fails_verdict_and_classifies_errors` |
+| TC-ERR-11 | Config validation names the bad key | Six invalid overrides | `ConfigError` with the key in the message | `test_results_and_config.py::test_invalid_config_rejected` (params) |
+| TC-ERR-12 | Missing or malformed config file | No file; broken YAML | `ConfigError` "not found" / "Invalid YAML" | `test_results_and_config.py::test_missing_and_malformed_files` |
+| TC-ERR-13 | CLI exit code 2 on a known error | `show nope` | Returns 2 | `test_framework.py::test_cli_end_to_end` (the only exit-2 case) |
+| TC-ERR-14 | CLI exit code 1 when a run fails its criteria | - | **GAP** (see G-2) | - |
+| TC-ERR-15 | CLI exit code 2 for bad config, bad sampling, port in use | - | **GAP** (see G-2) | - |
+| TC-ERR-16 | A hung emulator or framework call cannot block the whole suite or CI forever | - | **GAP** (see G-6) | - |
+| TC-ERR-17 | Verdict logic: each acceptance rule on its own (success rate, out of range, no valid measurements) | Only the combined FAIL cases are tested | **GAP** (see G-3) | - |
+
+### 4.8 Error simulation (bonus)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-SIM-01 | Drop | Probability 1.0 | `InvalidResponseError` "empty" | `test_faults.py::test_drop_gives_empty_response` |
+| TC-SIM-02 | Corrupt | Probability 1.0 | `InvalidResponseError` "non-numeric" | `test_faults.py::test_corrupt_gives_invalid_response` |
+| TC-SIM-03 | Delay | Delay 0.6 s, timeout 0.2 s | `AmmeterTimeoutError` | `test_faults.py::test_delay_longer_than_timeout_gives_timeout` |
+| TC-SIM-04 | Spike | Factor 1000 | Reading at least 10 A (Greenlee minimum times factor) | `test_faults.py::test_spike_multiplies_value` |
+| TC-SIM-05 | Spikes are flagged by the framework | Every reading spiked | 10 out-of-range readings, FAIL | `test_framework.py::test_spikes_are_flagged_out_of_range` |
+| TC-SIM-06 | Retries recover from intermittent faults | 50% drops, 10 retries | 10 good readings | `test_faults.py::test_retries_recover_from_intermittent_faults` |
+| TC-SIM-07 | Reproducible with a seed | Same seed twice; different seed | Same pattern; different pattern | `test_faults.py::test_fault_sequence_is_reproducible_with_seed` |
+| TC-SIM-08 | No faults when the profile is empty | `active` flag | False for the default, True with spikes | `test_faults.py::test_inactive_profile` |
+
+### 4.9 Configuration (bonus)
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-CFG-01 | Defaults apply with no file | `load_config(None)` | Greenlee port 5000 | `test_results_and_config.py::test_defaults_without_file` |
+| TC-CFG-02 | The shipped `config/config.yaml` is valid | Load it | Three ammeters configured | `test_results_and_config.py::test_repository_config_is_valid` |
+| TC-CFG-03 | Merging keeps defaults and does not mutate them | Override one key | Only that key changes; defaults untouched | `test_results_and_config.py::test_deep_merge_does_not_mutate` |
+| TC-CFG-04 | Config drives the run (ports, sampling, results folder, faults) | Every framework test builds its setup from overrides | Behaviour follows the config | `test_framework.py` (all tests, through `ephemeral_overrides`) |
+| TC-CFG-05 | `config/error_simulation.yaml` is valid and works | - | **GAP** (see G-7) | - |
+
+### 4.10 Regression tests for fixed bugs (spec: "fix it and explain the fix")
+
+Each test is named `test_regression_<bug>` in `tests/test_regression.py` and
+its docstring says why the original code would have failed. The numbers refer
+to the table in DESIGN.md section 1.
+
+| TC ID | Bug (DESIGN.md) | Expected result | Test function |
+|---|---|---|---|
+| TC-REG-01 | Fix 1: wrong ports in `main.py` | Ports 5000/5001/5002, equal to the config | `test_regression_main_ports_match_readme` |
+| TC-REG-02 | Fix 2: short commands in `main.py` | Commands equal the emulators' commands; short ones are rejected, full ones work (params) | `test_regression_main_sends_full_commands`, `test_regression_short_command_is_rejected_full_command_works` |
+| TC-REG-03 | Fix 3: CIRCUTOR command `-current` | README command accepted, the old one rejected | `test_regression_circutor_command_matches_readme` |
+| TC-REG-04 | Fix 4: silent server, client hangs | Error reply in under 1 s; clients time out on a silent device | `test_regression_unknown_command_gets_reply_and_client_does_not_hang`, `test_regression_clients_time_out_on_silent_device` |
+| TC-REG-05 | Fix 5: exception kills the server thread | Server still answers after a handler exception and after a connection reset | `test_regression_server_survives_exception_in_request_handler`, `test_regression_server_survives_connection_reset` |
+| TC-REG-06 | Fix 6: no stop, fixed `sleep(5)`, no port 0 | `ready` within 1 s; `stop()` frees the port; start-up failure recorded and, on Windows, a used port is not "stolen" | `test_regression_emulator_signals_ready_without_fixed_sleep`, `test_regression_emulator_can_be_stopped`, `test_regression_startup_failure_is_recorded_not_a_silent_hang` |
+| TC-REG-07 | Fix 7: legacy client printed only | Returns a float, or `None` for a non-numeric reply | `test_regression_legacy_client_returns_value_and_none_on_bad_reply` |
+| TC-REG-08 | Fix 8: logger wrote nothing | Info message appears in the log file | `test_regression_logger_actually_writes_to_file` |
+| TC-REG-09 | Fix 9: `NameError` and stub in the framework | Module imports; `run_test` returns a record | `test_regression_framework_imports_and_run_test_returns_a_result` |
+| TC-REG-10 | Fix 10: broken example script | Passes the ammeter type; prints PASS lines | `test_regression_example_script_passes_ammeter_type_and_prints_results` |
+| TC-REG-11 | Fix 11: `print` flood | Nothing on stdout; DEBUG log records exist | `test_regression_emulators_log_instead_of_print` |
+| TC-REG-12 | Fix 12: unused libraries | `pyyaml` listed; numpy, scipy, pandas, seaborn not | `test_regression_requirements_have_no_unused_heavy_libraries` |
+| TC-REG-13 | IPv6 delay (found while testing) | Client opens an `AF_INET` socket; request under 1 s | `test_regression_client_opens_ipv4_socket` (plus TC-TIME-04) |
+| TC-REG-14 | Raw `KeyError` for an unknown ammeter | `ConfigError` that lists the configured names | `test_regression_unknown_ammeter_raises_config_error_listing_names` |
+
+Limits of the regression tests: the IPv6 timing check can only fail for real
+on Windows (Linux and macOS have no 2 s delay), so the `AF_INET` check is the
+part that protects every platform. Fix 6 `SO_REUSEADDR` is only protected
+indirectly (a used port must fail to bind), and that matters on Windows.
+
+### 4.11 End to end
+
+| TC ID | Requirement | What is checked | Expected result | Test function |
+|---|---|---|---|---|
+| TC-E2E-01 | CLI `run`, `list`, `show` work together | `run -n 5 -f 50` for all ammeters; `list`; `show nope` | Exit 0 with a comparison in the output; list shows greenlee; unknown run gives 2 | `test_framework.py::test_cli_end_to_end` |
+
+## 5. Gaps
+
+These requirements have no test (or only a partial one). They are **not**
+covered, and the table above says so. They feed the next improvement steps.
+
+| ID | Gap | Rows | Planned step |
+|---|---|---|---|
+| G-1 | No pytest markers; unit, integration and e2e levels cannot be run separately | section 2 | Markers and test layers |
+| G-2 | CLI is tested by one test only: no `-d`, no `compare`, no `show` of a valid run, no `-a`, `-t`, `--no-plots`, no exit code 1, exit code 2 only for `show nope`; the CLI is run in-process, never as a real subprocess | TC-SAMP-07, TC-RES-09, TC-ERR-14, TC-ERR-15 | End-to-end CLI tests |
+| G-3 | Missing unit tests for `timing_stats`, `welch_t` and `cohens_d` on different series, `compare` with a missing reference or a single meter, and each verdict rule alone | TC-TIME-05, TC-ACC-06, TC-ERR-17 | Edge cases |
+| G-4 | Visualisation and reports are untested: plots are disabled in every fixture, the matplotlib-missing path is not exercised, `report.md` content is not checked | TC-VIS-01, TC-VIS-02, TC-VIS-03 | Edge cases (and coverage) |
+| G-5 | No test for a crash during a write, concurrent writers, or two runs with an almost identical ID | TC-RES-10 | Edge cases |
+| G-6 | No hang or timeout guard: a stuck test would block the suite and CI until the job limit | TC-ERR-16 | Hang/timeout guard |
+| G-7 | `config/error_simulation.yaml` is used for the sample results but not loaded by any test | TC-CFG-05 | Edge cases |
+| G-8 | No CI: the suite has only been run on Windows 11 / Python 3.13, while the spec asks for cross-platform compatibility | section 3 | CI matrix (Windows, Ubuntu, macOS) |
+| G-9 | Extensibility (a fourth ammeter by config + one class) has no test | TC-API-08 | Edge cases |
+| G-10 | No coverage measurement, so untested branches are not visible yet | whole plan | Optional coverage |
+| G-11 | Boundary cases are thin: very high frequency, count of 1 or 2 in a full run, very long runs, empty result (all samples failed) through the whole framework | sections 4.2, 4.4 | Edge cases |
+
+## 6. How to run
+
+```sh
+python -m pytest                          # everything
+python -m pytest tests/test_regression.py # the bug-fix guards only
+python -m pytest -k "sampler or timing"   # by name
+```
