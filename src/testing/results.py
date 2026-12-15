@@ -16,6 +16,7 @@ import json
 import os
 import platform
 import sys
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +42,11 @@ def _atomic_write_json(path: Path, data: Any) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, default=str)
     os.replace(tmp, path)
+
+
+# One lock for all stores in this process: concurrent appends to index.jsonl
+# (for example three ammeters tested from three threads) otherwise lose lines.
+_INDEX_LOCK = threading.Lock()
 
 
 class ResultStore:
@@ -73,7 +79,7 @@ class ResultStore:
             "tags": record.get("tags", []),
         }
         self.root.mkdir(parents=True, exist_ok=True)
-        with open(self.index_path, "a", encoding="utf-8") as f:
+        with _INDEX_LOCK, open(self.index_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(summary, default=str) + "\n")
         return directory
 

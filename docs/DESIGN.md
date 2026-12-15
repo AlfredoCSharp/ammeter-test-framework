@@ -32,6 +32,14 @@ unchanged.
   just like the original `client.py`. After the fix: 19.99 Hz achieved, about
   0.2 ms jitter. The `timing` section of every run report exists to catch
   exactly this kind of problem.
+- **Concurrent saves lost lines in `index.jsonl`.** An edge-case test saved 20
+  runs from 20 threads at once; 1 to 3 index lines were missing (the runs
+  themselves were fine, `list` just did not show them). Testing several
+  ammeters from several threads is a normal use of the API. `ResultStore` now
+  appends to the index under a lock.
+  `test_regression_parallel_writers_do_not_lose_index_lines` guards it. The
+  lock protects threads in one process, not several processes writing to the
+  same results folder at the same time.
 - **An unknown ammeter name caused a raw `KeyError`.** Caught by
   `test_unknown_ammeter`. It now raises a `ConfigError` that lists the
   configured names.

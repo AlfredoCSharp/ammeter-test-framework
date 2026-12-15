@@ -22,7 +22,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 133 automated tests, about 45 s (about 8 s with `-m "not slow"`)
+python -m pytest               # 202 automated tests, about 50 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -184,6 +184,8 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_faults.py` | each injected fault surfaces as the right error; reproducibility with a seed |
 | `test_framework.py` | end to end per ammeter, `run_all`, error simulation turns the verdict to FAIL, CLI |
 | `test_cli.py` | `run_tests.py` started as a subprocess: exit codes 0/1/2, sampling options, list/show/compare, output files, clean error messages |
+| `test_edge_cases.py` | boundary and degenerate inputs without network: statistics, `timing_stats`, Welch/Cohen, `compare`, sampler limits, verdict rules, report text, archive under failure |
+| `test_edge_cases_integration.py` | rude devices (reset, malformed replies), parallel clients and writers, all-failed session, a fourth ammeter, the shipped fault profile, plots and `report.md` |
 | `test_regression.py` | one test per bug fixed in the provided code (see DESIGN.md section 1) |
 
 ---
