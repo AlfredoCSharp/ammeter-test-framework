@@ -37,10 +37,10 @@ Design background: [DESIGN.md](DESIGN.md).
 |---|---|---|---|---|
 | **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 61 | under 1 s in total |
 | **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 49 | about 0.1 s each |
-| **End to end** (`e2e`) | The `run_tests.py` entry point, called as `run_tests.main([...])` in-process | `test_framework.py::test_cli_end_to_end` | 1 | about 0.5 s |
+| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (22 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 23 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
 
-Two cross-cutting markers: `slow` (wall-clock dependent; today only
-`test_sampler.py::test_real_timing_is_close_to_plan`) and `regression` (the 22
+Two cross-cutting markers: `slow` (wall-clock dependent or slow to start: the real-time sampler test and
+the whole of `test_cli.py`) and `regression` (the 22
 bug-fix guards in `test_regression.py`). They combine with a layer, for example
 `pytest -m "integration and not slow"`.
 
@@ -48,8 +48,6 @@ How it is enforced: the markers are registered in `pytest.ini` with
 `--strict-markers` (a typo in a marker is an error), and a hook in
 `tests/conftest.py` stops collection if any test has no layer marker, so
 `-m unit`, `-m integration` and `-m e2e` always add up to the whole suite.
-The e2e layer is still a single in-process test; real subprocess tests are
-gap G-2.
 
 Test data: the emulators generate random values, so tests assert **ranges and
 properties**, not exact numbers. Exact numbers are only used on fixed inputs
@@ -69,7 +67,7 @@ properties**, not exact numbers. Exact numbers are only used on fixed inputs
 - `python -m pytest` finishes with **0 failures and 0 errors**.
 - No test is skipped silently (`-ra` in `pytest.ini` lists every skip).
 - Every requirement in the table below is either covered or listed as a gap.
-- The suite runs in well under a minute (about 10 s today).
+- The suite runs in about a minute (about 45 s today; about 8 s with `-m "not slow"`).
 - Known weaker point: the real-time test
   `test_sampler.py::test_real_timing_is_close_to_plan` depends on the machine
   scheduler (5% tolerance). If it fails on a loaded machine, re-run before
@@ -103,7 +101,7 @@ parametrised (one row per case in the output).
 | TC-SAMP-04 | Bad plans are rejected | Only one value, none, all three that disagree, negative, zero, non-integer count | `SamplingConfigError` with a clear message | `test_sampler.py::test_plan_rejects_bad_input` (params) |
 | TC-SAMP-05 | Overrides reach the framework | Duration 0.2 s at 25 Hz | Plan count = 5 | `test_framework.py::test_sampling_overrides` |
 | TC-SAMP-06 | A failed sample does not stop sampling | Timeout in the middle of a run | Values `[1.0, 3.0]`, one error recorded | `test_sampler.py::test_errors_are_recorded_and_sampling_continues` |
-| TC-SAMP-07 | Sampling count, duration or frequency from the CLI (`-n`, `-d`, `-f`) | Only `-n` and `-f` are used in the CLI test | **GAP** for `-d` (see G-2) | `test_framework.py::test_cli_end_to_end` (partial) |
+| TC-SAMP-07 | Count, duration, frequency from the CLI (`-n`, `-d`, `-f`) | `-n -f`; `-d -f` (count derived); `-n -d` (frequency derived), read back from the archived plan | Plan equals the derived values | `test_cli.py::test_run_single_ammeter_with_count_and_frequency`, `::test_run_with_duration_and_frequency_derives_count`, `::test_run_with_count_and_duration_derives_frequency` |
 
 ### 4.3 Precise timing (spec 2, "precise timing and data collection")
 
@@ -129,7 +127,7 @@ parametrised (one row per case in the output).
 | TC-DRIFT-02 | Outliers are not mistaken for drift | Stable signal with 3 huge late spikes | Robust shift < 5% (mean-based shift would be > 100%) | `test_analysis.py::test_consistency_is_not_fooled_by_outliers` |
 | TC-DRIFT-03 | Drift significance (permutation test) | Long-tailed stable data vs. a step change | No drift reported; drift with p < 0.01; same answer twice | `test_analysis.py::test_drift_significance` |
 | TC-DRIFT-04 | Theil-Sen slope on a long series | 5000 points, slope 0.5 | Slope 0.5 (series is thinned internally) | `test_analysis.py::test_theil_sen_on_long_series_is_bounded_and_correct` |
-| TC-VIS-01 | Visualisation (bonus): plots are created | Plots are switched off in every test fixture | **GAP** (see G-4) | - |
+| TC-VIS-01 | Visualisation (bonus): plots are created, and `--no-plots` skips them | CLI run with plots on, then with `--no-plots` (skipped if matplotlib is missing) | `time_series.png` and `histogram.png` exist and are non-empty; none with `--no-plots`. Image content and the comparison plot are not checked | `test_cli.py::test_no_plots_flag_and_default_plots` (partial, see G-4) |
 | TC-VIS-02 | Plots are skipped with a warning when matplotlib is missing | - | **GAP** (see G-4) | - |
 | TC-VIS-03 | Text report (`report.md`) is written | File exists after a run | `report.md` exists | `test_framework.py::test_run_test_passes_and_is_archived` (existence only; content not checked, see G-4) |
 
@@ -145,7 +143,7 @@ parametrised (one row per case in the output).
 | TC-RES-06 | Comparison of historical runs | `compare_runs` on two stored runs | Rows with means 1.0 and 2.0 | `test_results_and_config.py::test_compare_runs` |
 | TC-RES-07 | Robust archive: corrupt index line | Garbage line appended to `index.jsonl` | Skipped; 1 run still listed | `test_results_and_config.py::test_corrupt_index_line_is_skipped` |
 | TC-RES-08 | Robust archive: atomic writes | After saving | No `*.tmp` file left | `test_results_and_config.py::test_no_temp_files_left` |
-| TC-RES-09 | Comparison of runs through the CLI (`compare`), `show` on a valid ID, `list` filters | Only `list` and `show nope` are exercised | **GAP** (see G-2) | `test_framework.py::test_cli_end_to_end` (partial) |
+| TC-RES-09 | Retrieval and comparison through the CLI | `list` (all, `-a`, `--tag`, `--limit`); `show` by full ID and by 8-char suffix; `compare` of two runs | Exit 0; expected runs and values in the output | `test_cli.py::test_list_shows_runs_and_filters`, `::test_show_valid_run_by_full_id_and_by_8_char_suffix`, `::test_compare_two_runs` |
 | TC-RES-10 | A crash in the middle of a write leaves no half-written result | Only "no temp files after success" is checked | **GAP** (see G-5) | - |
 
 ### 4.6 Accuracy and cross-ammeter comparison (spec 5, bonus)
@@ -175,9 +173,10 @@ parametrised (one row per case in the output).
 | TC-ERR-10 | Errors are classified and the verdict fails | Drops and corruption at random | FAIL; success rate between 0 and 1; failures typed `InvalidResponseError` | `test_framework.py::test_error_simulation_fails_verdict_and_classifies_errors` |
 | TC-ERR-11 | Config validation names the bad key | Six invalid overrides | `ConfigError` with the key in the message | `test_results_and_config.py::test_invalid_config_rejected` (params) |
 | TC-ERR-12 | Missing or malformed config file | No file; broken YAML | `ConfigError` "not found" / "Invalid YAML" | `test_results_and_config.py::test_missing_and_malformed_files` |
-| TC-ERR-13 | CLI exit code 2 on a known error | `show nope` | Returns 2 | `test_framework.py::test_cli_end_to_end` (the only exit-2 case) |
-| TC-ERR-14 | CLI exit code 1 when a run fails its criteria | - | **GAP** (see G-2) | - |
-| TC-ERR-15 | CLI exit code 2 for bad config, bad sampling, port in use | - | **GAP** (see G-2) | - |
+| TC-ERR-13 | CLI exit code 2 on a known error, one-line message, no stack trace | Missing config, malformed YAML, invalid value, unknown ammeter, inconsistent `-n -d -f`, `-f 0`, `show`/`compare` of an unknown run | Exit 2; `error: ...` on stderr; no `Traceback` | `test_cli.py::test_missing_config_file_exits_2`, `::test_malformed_yaml_exits_2`, `::test_invalid_config_value_exits_2`, `::test_unknown_ammeter_exits_2`, `::test_inconsistent_sampling_arguments_exit_2`, `::test_invalid_frequency_exits_2`, `::test_show_unknown_run_exits_2`, `::test_compare_unknown_run_exits_2` |
+| TC-ERR-14 | CLI exit code 1 when a run fails its criteria | All requests dropped (one ammeter); all readings spiked (session of three) | Exit 1, `FAIL` in the output; the failed run is still archived | `test_cli.py::test_failed_verdict_exits_1`, `::test_one_failing_ammeter_makes_session_exit_1` |
+| TC-ERR-15 | CLI exit code 0 when everything passes; usage errors | `run` of all ammeters; `--help`; no command | Exit 0 (with comparison output); help exits 0; no command exits 2 | `test_cli.py::test_run_all_exits_0_and_prints_comparison`, `::test_help_exits_0_and_lists_commands`, `::test_no_command_is_a_usage_error` |
+| TC-ERR-18 | CLI exit code 2 when a port is already in use | Not testable as written: if something already listens on a configured port the framework deliberately reuses it (logs a warning) instead of failing | **GAP** (see G-2) | - |
 | TC-ERR-16 | A hung emulator or framework call cannot block the whole suite or CI forever | - | **GAP** (see G-6) | - |
 | TC-ERR-17 | Verdict logic: each acceptance rule on its own (success rate, out of range, no valid measurements) | Only the combined FAIL cases are tested | **GAP** (see G-3) | - |
 
@@ -232,11 +231,13 @@ on Windows (Linux and macOS have no 2 s delay), so the `AF_INET` check is the
 part that protects every platform. Fix 6 `SO_REUSEADDR` is only protected
 indirectly (a used port must fail to bind), and that matters on Windows.
 
-### 4.11 End to end
+### 4.11 End to end (CLI)
 
 | TC ID | Requirement | What is checked | Expected result | Test function |
 |---|---|---|---|---|
-| TC-E2E-01 | CLI `run`, `list`, `show` work together | `run -n 5 -f 50` for all ammeters; `list`; `show nope` | Exit 0 with a comparison in the output; list shows greenlee; unknown run gives 2 | `test_framework.py::test_cli_end_to_end` |
+| TC-E2E-01 | CLI `run`, `list`, `show` work together (in-process) | `run -n 5 -f 50` for all ammeters; `list`; `show nope` | Exit 0 with a comparison in the output; list shows greenlee; unknown run gives 2 | `test_framework.py::test_cli_end_to_end` |
+| TC-E2E-02 | A run writes the documented files | 3 run folders with `result.json`, one comparison folder with `comparison.json` and `report.md`, 3 lines in `index.jsonl`, tag stored | All present; verdict PASS; tag `smoke` | `test_cli.py::test_run_all_writes_runs_comparison_and_index` |
+| TC-E2E-03 | `-a` can be repeated to choose a subset | `-a entes -a circutor` | Only those two archived and printed | `test_cli.py::test_run_subset_of_ammeters` |
 
 ## 5. Gaps
 
@@ -246,9 +247,9 @@ covered, and the table above says so. They feed the next improvement steps.
 | ID | Gap | Rows | Planned step |
 |---|---|---|---|
 | G-1 | ~~No pytest markers~~ **Closed**: layer markers are registered and enforced (section 2). Still open: tests live in flat files, not in `unit/`, `integration/`, `e2e/` folders | section 2 | - |
-| G-2 | CLI is tested by one test only: no `-d`, no `compare`, no `show` of a valid run, no `-a`, `-t`, `--no-plots`, no exit code 1, exit code 2 only for `show nope`; the CLI is run in-process, never as a real subprocess | TC-SAMP-07, TC-RES-09, TC-ERR-14, TC-ERR-15 | End-to-end CLI tests |
+| G-2 | ~~CLI tested by one test~~ **Mostly closed** by `test_cli.py` (real subprocess, exit codes 0/1/2, `-d`, `-a`, `-t`, `--no-plots`, list/show/compare). Still open: exit 2 for a used port (the framework reuses a listening port by design, so this needs a product decision); `-v`; `list`/`compare` on an empty archive | TC-ERR-18 | Edge cases |
 | G-3 | Missing unit tests for `timing_stats`, `welch_t` and `cohens_d` on different series, `compare` with a missing reference or a single meter, and each verdict rule alone | TC-TIME-05, TC-ACC-06, TC-ERR-17 | Edge cases |
-| G-4 | Visualisation and reports are untested: plots are disabled in every fixture, the matplotlib-missing path is not exercised, `report.md` content is not checked | TC-VIS-01, TC-VIS-02, TC-VIS-03 | Edge cases (and coverage) |
+| G-4 | Visualisation and reports are only partly tested: the CLI test checks that two plots exist and are non-empty, but not their content, the comparison plot, the matplotlib-missing path (warning, run continues) or the content of `report.md` | TC-VIS-01 (partial), TC-VIS-02, TC-VIS-03 | Edge cases (and coverage) |
 | G-5 | No test for a crash during a write, concurrent writers, or two runs with an almost identical ID | TC-RES-10 | Edge cases |
 | G-6 | No hang or timeout guard: a stuck test would block the suite and CI until the job limit | TC-ERR-16 | Hang/timeout guard |
 | G-7 | `config/error_simulation.yaml` is used for the sample results but not loaded by any test | TC-CFG-05 | Edge cases |

@@ -22,7 +22,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 111 automated tests, about 9 s
+python -m pytest               # 133 automated tests, about 45 s (about 8 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -159,7 +159,7 @@ a reference value.
 python -m pytest                    # whole suite
 python -m pytest -m unit            # pure logic, no network (under 1 s)
 python -m pytest -m integration     # real sockets + emulators
-python -m pytest -m e2e             # the run_tests.py command line
+python -m pytest -m e2e             # the run_tests.py command line as a real subprocess (about 30 s)
 python -m pytest -m "not slow"      # skip wall-clock-dependent tests
 python -m pytest -m regression      # guards for the bugs fixed in the provided code
 python -m pytest -k faults          # one area, by name
@@ -183,6 +183,7 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_results_and_config.py` | archive round-trip, filters, unique IDs, corrupt index lines, atomic writes; config validation |
 | `test_faults.py` | each injected fault surfaces as the right error; reproducibility with a seed |
 | `test_framework.py` | end to end per ammeter, `run_all`, error simulation turns the verdict to FAIL, CLI |
+| `test_cli.py` | `run_tests.py` started as a subprocess: exit codes 0/1/2, sampling options, list/show/compare, output files, clean error messages |
 | `test_regression.py` | one test per bug fixed in the provided code (see DESIGN.md section 1) |
 
 ---
