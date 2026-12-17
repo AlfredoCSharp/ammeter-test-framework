@@ -96,3 +96,19 @@ def test_cli_end_to_end(tmp_path, capsys):
     assert run_tests.main(["--config", str(cfg), "list"]) == 0
     assert "greenlee" in capsys.readouterr().out
     assert run_tests.main(["--config", str(cfg), "show", "nope"]) == 2
+
+
+@pytest.mark.integration
+def test_per_ammeter_acceptance_gives_different_verdicts_in_one_session(tmp_path):
+    """Impossible ranges put every reading out of range; only greenlee is allowed to tolerate that."""
+    impossible = {"expected_range_a": [1000.0, 2000.0]}
+    overrides = ephemeral_overrides(tmp_path, ammeters={
+        "greenlee": {**impossible, "acceptance": {"max_out_of_range": 99}},
+        "entes": impossible,
+    })
+    with AmmeterTestFramework(str(ROOT / "config/config.yaml"), overrides) as fw:
+        summary = fw.run_all(["greenlee", "entes"])
+    assert summary["verdicts"] == {"greenlee": "PASS", "entes": "FAIL"}
+    meta = {t: r["metadata"]["acceptance"] for t, r in summary["records"].items()}
+    assert meta["greenlee"] == {"min_success_rate": 1.0, "max_out_of_range": 99}   # recorded in the archive
+    assert meta["entes"] == {"min_success_rate": 1.0, "max_out_of_range": 0}

@@ -114,7 +114,8 @@ class AmmeterTestFramework:
         an_cfg = self.config["analysis"]
         result_analysis = analysis.analyze(sampled, an_cfg["outlier_z_threshold"], spec.expected_range_a,
                                            an_cfg.get("reference_current_a"))
-        verdict = self._verdict(result_analysis)
+        acceptance = self.acceptance_for(ammeter_type)
+        verdict = self._verdict(result_analysis, ammeter_type)
 
         record: Dict[str, Any] = {
             "run_id": run_id,
@@ -126,6 +127,7 @@ class AmmeterTestFramework:
             "metadata": {
                 "host": spec.host, "port": spec.port, "command": spec.command.decode(),
                 "expected_range_a": spec.expected_range_a,
+                "acceptance": acceptance,
                 "sampling_plan": {"count": plan.count, "frequency_hz": plan.frequency_hz,
                                   "duration_s": plan.duration_s},
                 "request": req,
@@ -176,8 +178,15 @@ class AmmeterTestFramework:
         return summary
 
     # ------------------------------------------------------------- internals
-    def _verdict(self, a: Dict[str, dict]) -> Dict[str, Any]:
-        acc = self.config["analysis"]["acceptance"]
+    def acceptance_for(self, ammeter_type: Optional[str] = None) -> Dict[str, Any]:
+        """analysis.acceptance, overridden key by key by ammeters.<name>.acceptance."""
+        acc = dict(self.config["analysis"]["acceptance"])
+        if ammeter_type is not None:
+            acc.update(self.config["ammeters"].get(ammeter_type, {}).get("acceptance") or {})
+        return acc
+
+    def _verdict(self, a: Dict[str, dict], ammeter_type: Optional[str] = None) -> Dict[str, Any]:
+        acc = self.acceptance_for(ammeter_type)
         failures = []
         if a["reliability"]["success_rate"] < acc["min_success_rate"]:
             failures.append(f"success rate {a['reliability']['success_rate']:.1%} "

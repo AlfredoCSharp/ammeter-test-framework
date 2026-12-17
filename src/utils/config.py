@@ -25,7 +25,8 @@ class ConfigError(ValueError):
 
 
 KNOWN_PLOT_TYPES = ("time_series", "histogram", "timing", "comparison", "dashboard")
-AMMETER_KEYS = ("port", "command", "expected_range_a", "host")
+ACCEPTANCE_KEYS = ("min_success_rate", "max_out_of_range")
+AMMETER_KEYS = ("port", "command", "expected_range_a", "host", "acceptance")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "testing": {
@@ -293,8 +294,7 @@ def validate_config(config: Dict[str, Any]) -> None:
     an = config["analysis"]
     _number(an["outlier_z_threshold"], "analysis.outlier_z_threshold", 0, exclusive=True)
     _number(an["reference_current_a"], "analysis.reference_current_a", 0, exclusive=True, allow_none=True)
-    _probability(an["acceptance"]["min_success_rate"], "analysis.acceptance.min_success_rate")
-    _integer(an["acceptance"]["max_out_of_range"], "analysis.acceptance.max_out_of_range", 0)
+    _validate_acceptance(an["acceptance"], "analysis.acceptance")
     viz = an["visualization"]
     _boolean(viz["enabled"], "analysis.visualization.enabled")
     types = viz["plot_types"]
@@ -318,6 +318,15 @@ def validate_config(config: Dict[str, Any]) -> None:
     _number(faults["spike_factor"], "error_simulation.spike_factor", 0, exclusive=True)
 
 
+def _validate_acceptance(acc: Any, path: str) -> None:
+    """Acceptance criteria; a per-ammeter block may set any subset (the rest comes from analysis.acceptance)."""
+    _check_keys(acc, ACCEPTANCE_KEYS, path)
+    if "min_success_rate" in acc:
+        _probability(acc["min_success_rate"], f"{path}.min_success_rate")
+    if "max_out_of_range" in acc:
+        _integer(acc["max_out_of_range"], f"{path}.max_out_of_range", 0)
+
+
 def _validate_ammeters(ammeters: Any, default_host: str) -> None:
     if not isinstance(ammeters, dict) or not ammeters:
         raise ConfigError("'ammeters' must define at least one ammeter")
@@ -330,6 +339,8 @@ def _validate_ammeters(ammeters: Any, default_host: str) -> None:
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
             raise ConfigError(f"ammeter '{name}': invalid port {port!r}")
         _text(spec["command"], f"ammeters.{name}.command")
+        if "acceptance" in spec:
+            _validate_acceptance(spec["acceptance"], f"ammeters.{name}.acceptance")
         if "host" in spec:
             _text(spec["host"], f"ammeters.{name}.host")
         if port:   # port 0 = "pick a free port" (used by the tests), so it can repeat

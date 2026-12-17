@@ -360,3 +360,30 @@ def test_logger_writes_every_level_to_the_file(tmp_path):
     text = Path(log.log_file).read_text(encoding="utf-8")
     for level, msg in (("DEBUG", "d-msg"), ("INFO", "i-msg"), ("WARNING", "w-msg"), ("ERROR", "e-msg")):
         assert level in text and msg in text
+
+
+# ------------------------------------------------ per-ammeter acceptance criteria
+def test_per_ammeter_acceptance_overrides_only_that_ammeter(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=1.0, max_out_of_range=0)
+    framework.config["ammeters"]["greenlee"]["acceptance"] = {"min_success_rate": 0.5}
+    bad = _analysis(success_rate=0.6)
+    assert framework._verdict(bad, "greenlee")["status"] == "PASS"     # relaxed for greenlee
+    assert framework._verdict(bad, "entes")["status"] == "FAIL"        # global rule elsewhere
+    assert framework._verdict(bad)["status"] == "FAIL"                 # no ammeter: global rule
+
+
+def test_per_ammeter_acceptance_merges_key_by_key(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=1.0, max_out_of_range=2)
+    framework.config["ammeters"]["greenlee"]["acceptance"] = {"min_success_rate": 0.5}
+    assert framework.acceptance_for("greenlee") == {"min_success_rate": 0.5, "max_out_of_range": 2}
+    assert framework.acceptance_for("entes") == {"min_success_rate": 1.0, "max_out_of_range": 2}
+    assert framework.acceptance_for() == {"min_success_rate": 1.0, "max_out_of_range": 2}
+
+
+def test_stricter_per_ammeter_rule_can_fail_a_run_the_global_rule_accepts(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=0.5, max_out_of_range=5)
+    framework.config["ammeters"]["circutor"]["acceptance"] = {"max_out_of_range": 0}
+    one_bad = _analysis(out_of_range=1)
+    assert framework._verdict(one_bad, "entes")["status"] == "PASS"
+    v = framework._verdict(one_bad, "circutor")
+    assert v["status"] == "FAIL" and "outside the expected range" in v["reasons"][0]

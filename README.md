@@ -75,7 +75,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 299 automated tests, about 70 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 309 automated tests, about 70 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -149,10 +149,26 @@ a message that names the key.
 | `testing.sampling` | any **two** of `measurements_count`, `total_duration_seconds`, `sampling_frequency_hz`; the third is derived (all three must agree if given) |
 | `testing.request` | host, per-request timeout, retries, retry delay |
 | `emulators` | auto-start the emulators in background threads; start-up timeout |
-| `ammeters.<name>` | `port`, `command`, `expected_range_a` (physically possible range, used for validation) |
+| `ammeters.<name>` | `port`, `command`, `expected_range_a` (physically possible range, used for validation), optional `acceptance` (see below) |
 | `analysis` | outlier z-threshold, optional `reference_current_a` (enables accuracy metrics), `acceptance` criteria, `visualization` |
 | `result_management` | results folder, whether to store raw samples |
 | `error_simulation` | fault-injection probabilities and seed |
+
+### Per-ammeter acceptance criteria
+
+`analysis.acceptance` is the default for every meter. An ammeter can override any subset of it, and
+the rest still comes from the default:
+
+```yaml
+analysis:
+  acceptance: {min_success_rate: 1.0, max_out_of_range: 0}
+ammeters:
+  greenlee:                       # noisy, long-tailed meter: tolerate 5 % lost samples
+    acceptance: {min_success_rate: 0.95}
+```
+
+The same works from the command line: `--set ammeters.greenlee.acceptance.min_success_rate=0.95`.
+Each run's archived `metadata.acceptance` records the criteria it was judged against.
 
 ### Overriding values without editing the file
 
@@ -208,7 +224,7 @@ It's unique, sorts by time, and is readable.
   median shift) plus a permutation test that says whether the drift is statistically significant
 - **Reliability:** success rate and failures by error type
 - **Accuracy** (only when `reference_current_a` is set): bias, relative bias, RMSE, MAE
-- **Verdict:** PASS/FAIL against `analysis.acceptance` (minimum success rate, maximum out-of-range readings)
+- **Verdict:** PASS/FAIL against `analysis.acceptance` (minimum success rate, maximum out-of-range readings), optionally overridden per ammeter; the criteria used are stored in `metadata.acceptance`
 
 ### Cross-ammeter comparison
 

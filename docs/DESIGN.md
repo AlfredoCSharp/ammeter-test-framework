@@ -196,7 +196,7 @@ So the framework separates what can be measured from what can't:
 
 ### Verdict
 
-Each run is PASS/FAIL against configurable acceptance criteria
+Each run is PASS/FAIL against configurable acceptance criteria (`analysis.acceptance`, overridable key by key under `ammeters.<name>.acceptance`; the criteria used are archived with the run)
 (`min_success_rate`, `max_out_of_range`), with the reasons listed. The CLI
 exit code follows the verdict, so the framework can gate a CI pipeline.
 

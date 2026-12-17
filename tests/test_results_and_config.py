@@ -260,3 +260,26 @@ def test_load_config_reads_the_real_environment_by_default(monkeypatch):
     assert load_config(None)["testing"]["request"]["retries"] == 6
     monkeypatch.delenv("AMMETER__TESTING__REQUEST__RETRIES")
     assert load_config(None)["testing"]["request"]["retries"] == 2
+
+
+@pytest.mark.parametrize("acceptance, msg", [
+    ({"min_success_rate": 2}, "ammeters.entes.acceptance.min_success_rate.*probability"),
+    ({"max_out_of_range": -1}, "ammeters.entes.acceptance.max_out_of_range"),
+    ({"min_success_rat": 0.5}, "unknown config key 'ammeters.entes.acceptance.min_success_rat'.*did you mean"),
+    ("strict", "'ammeters.entes.acceptance' must be a mapping"),
+])
+def test_invalid_per_ammeter_acceptance_rejected(acceptance, msg):
+    with pytest.raises(ConfigError, match=msg):
+        load_config(None, {"ammeters": {"entes": {"acceptance": acceptance}}})
+
+
+def test_per_ammeter_acceptance_may_set_a_subset():
+    cfg = load_config(None, {"ammeters": {"entes": {"acceptance": {"max_out_of_range": 3}}}})
+    assert cfg["ammeters"]["entes"]["acceptance"] == {"max_out_of_range": 3}
+
+
+def test_per_ammeter_acceptance_via_set_and_env():
+    cfg = load_config(None, set_overrides(["ammeters.entes.acceptance.min_success_rate=0.8"]),
+                      environ={"AMMETER__AMMETERS__CIRCUTOR__ACCEPTANCE__MAX_OUT_OF_RANGE": "4"})
+    assert cfg["ammeters"]["entes"]["acceptance"] == {"min_success_rate": 0.8}
+    assert cfg["ammeters"]["circutor"]["acceptance"] == {"max_out_of_range": 4}
