@@ -69,10 +69,13 @@ properties**, not exact numbers. Exact numbers are only used on fixed inputs
 - Every requirement in the table below is either covered or listed as a gap.
 - No single test may exceed the hang limit (60 s by default, `AMMETER_TEST_TIMEOUT` to change, `@pytest.mark.hang_limit(n)` per test); the guard ends the run with a stack dump instead of hanging.
 - The suite runs in about a minute (about 55 s today; about 15 s with `-m "not slow"`).
-- Known weaker point: the real-time test
-  `test_sampler.py::test_real_timing_is_close_to_plan` depends on the machine
-  scheduler (5% tolerance). If it fails on a loaded machine, re-run before
-  suspecting the code.
+- The real-time test `test_sampler.py::test_real_timing_is_close_to_plan`
+  depends on the machine scheduler. It failed once on a GitHub runner (46.1 Hz
+  vs 50 Hz: the *last* sample woke ~34 ms late, and the old first-to-last rate
+  hinged on that one sample). It now uses the Theil-Sen rate and the best of 3
+  attempts (late wake-ups are one-sided noise). Measured with every CPU core
+  saturated: old check failed 44/150, new check 0/150; a sampler that is really
+  10% off still fails 10/10.
 
 ## 4. Traceability table
 
@@ -113,7 +116,7 @@ parametrised (one row per case in the output).
 |---|---|---|---|---|
 | TC-TIME-01 | No drift: request latency does not accumulate | Fake clock, 30 ms latency, 100 ms period | Start times exactly `i * 0.1` s | `test_sampler.py::test_samples_follow_absolute_schedule_without_drift` |
 | TC-TIME-02 | Overrun handling | Fake clock, requests slower than the period | Next sample runs at once; lateness recorded `[0, 0.15, 0.3]` | `test_sampler.py::test_overrun_runs_next_sample_immediately_and_is_recorded` |
-| TC-TIME-03 | Real-time rate | 21 samples at 50 Hz, wall clock | Achieved rate within 5% of 50 Hz | `test_sampler.py::test_real_timing_is_close_to_plan` |
+| TC-TIME-03 | Real-time rate | 21 samples at 50 Hz, wall clock | Achieved rate (Theil-Sen, best of 3 attempts) within 5% of 50 Hz | `test_sampler.py::test_real_timing_is_close_to_plan` |
 | TC-TIME-04 | Connection delay does not throttle the rate (IPv6 bug) | 20 real requests | Done in under 2 s | `test_regression.py::test_regression_achieved_rate_is_not_throttled_by_connect_delay` |
 | TC-TIME-05 | `timing_stats` is correct | Perfect schedule; one late sample; empty and single-sample runs | Achieved Hz, interval, jitter, lateness, latency match; `{}` / `None` where undefined | `test_edge_cases.py::test_timing_stats_known_values`, `::test_timing_stats_reports_lateness_and_jitter`, `::test_timing_stats_empty_and_single_sample` |
 

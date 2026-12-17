@@ -1,6 +1,7 @@
 import pytest
 
 from ammeter_framework.testing.ammeter_client import AmmeterTimeoutError
+from ammeter_framework.testing.analysis import theil_sen_slope
 from ammeter_framework.testing.sampler import Sampler, SamplingConfigError, SamplingPlan
 
 
@@ -89,8 +90,24 @@ def test_errors_are_recorded_and_sampling_continues():
 @pytest.mark.integration
 @pytest.mark.slow
 def test_real_timing_is_close_to_plan():
-    """Wall-clock check with a trivial measurement: rate within 5% of the plan."""
-    result = Sampler(lambda: 1.0).run(SamplingPlan.resolve(count=21, frequency_hz=50))
-    starts = [s.actual_s for s in result.samples]
-    achieved = (len(starts) - 1) / (starts[-1] - starts[0])
-    assert achieved == pytest.approx(50, rel=0.05)
+    """
+    Wall-clock check with a trivial measurement: rate within 5% of the plan.
+
+    The schedule logic is proven on a fake clock above; this test only checks that
+    the real perf_counter/sleep pair keeps the rate on each OS. A busy machine (a
+    shared CI runner) can wake the process tens of ms late, which the sampler cannot
+    control, so:
+    - the rate is the Theil-Sen slope of the start times (median of pairwise slopes),
+      not first-to-last, so one late wake-up cannot decide the result;
+    - OS noise only ever makes samples late, so the best of 3 attempts measures the
+      sampler rather than the machine's load. A sampler that is really off fails all 3.
+    """
+    plan = SamplingPlan.resolve(count=21, frequency_hz=50)
+    rates = []
+    for _ in range(3):
+        result = Sampler(lambda: 1.0).run(plan)
+        rate = 1.0 / theil_sen_slope([s.actual_s for s in result.samples])
+        rates.append(rate)
+        if rate == pytest.approx(50, rel=0.05):
+            return
+    pytest.fail(f"achieved rates {[round(r, 2) for r in rates]} Hz, none within 5% of 50 Hz")
