@@ -12,7 +12,7 @@ as timing jitter.
 """
 import math
 import time
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Callable, List, Optional
 
 from .ammeter_client import MeasurementError
@@ -48,8 +48,10 @@ class SamplingPlan:
             raise SamplingConfigError(f"measurements_count must be an integer, got {count}")
 
         if count is None:
+            assert duration_s is not None and frequency_hz is not None  # two of three were given
             count = max(1, math.floor(duration_s * frequency_hz + 1e-9))
         elif frequency_hz is None:
+            assert duration_s is not None
             frequency_hz = count / duration_s
         elif duration_s is None:
             duration_s = count / frequency_hz
@@ -59,6 +61,7 @@ class SamplingPlan:
                 raise SamplingConfigError(
                     f"Inconsistent sampling: {count} samples at {frequency_hz} Hz take "
                     f"{count / frequency_hz:.3f}s, not {duration_s}s")
+        assert frequency_hz is not None and duration_s is not None
         return cls(count=int(count), frequency_hz=float(frequency_hz), duration_s=float(duration_s))
 
 
@@ -87,7 +90,7 @@ class SamplingResult:
 
     @property
     def values(self) -> List[float]:
-        return [s.value_a for s in self.samples if s.ok]
+        return [s.value_a for s in self.samples if s.value_a is not None]
 
     @property
     def errors(self) -> List[Sample]:

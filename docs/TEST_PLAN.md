@@ -12,7 +12,7 @@ Design background: [DESIGN.md](DESIGN.md).
 
 **In scope (the system under test, SUT)**
 
-- The framework in `src/` (client, sampler, analysis, result archive, config,
+- The framework in `ammeter_framework/` (client, sampler, analysis, result archive, config,
   fault injection, reporting) and the CLI `run_tests.py`.
 - The three provided emulators in `Ammeters/` (Greenlee, ENTES, CIRCUTOR),
   because the spec says to fix them if they are broken. They are tested as
@@ -35,12 +35,12 @@ Design background: [DESIGN.md](DESIGN.md).
 
 | Level (marker) | What it means here | Where | Count | Speed |
 |---|---|---|---|---|
-| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 110 | about 1 s in total |
-| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 75 | about 15 s in total |
-| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (23 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 27 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
+| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py`, two in `test_pytest_plugin.py` | 199 | about 1 s in total |
+| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py`, `test_pytest_plugin.py` (pytest inside pytest, via `pytester`) | 90 | about 15 s in total |
+| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (23 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 36 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
 
 Two cross-cutting markers: `slow` (wall-clock dependent or slow to start: the real-time sampler test and
-the whole of `test_cli.py`, one 2 kHz run) and `regression` (the 22
+the whole of `test_cli.py`, one 2 kHz run) and `regression` (the 23
 bug-fix guards in `test_regression.py`). They combine with a layer, for example
 `pytest -m "integration and not slow"`.
 
@@ -69,10 +69,13 @@ properties**, not exact numbers. Exact numbers are only used on fixed inputs
 - Every requirement in the table below is either covered or listed as a gap.
 - No single test may exceed the hang limit (60 s by default, `AMMETER_TEST_TIMEOUT` to change, `@pytest.mark.hang_limit(n)` per test); the guard ends the run with a stack dump instead of hanging.
 - The suite runs in about a minute (about 55 s today; about 15 s with `-m "not slow"`).
-- Known weaker point: the real-time test
-  `test_sampler.py::test_real_timing_is_close_to_plan` depends on the machine
-  scheduler (5% tolerance). If it fails on a loaded machine, re-run before
-  suspecting the code.
+- The real-time test `test_sampler.py::test_real_timing_is_close_to_plan`
+  depends on the machine scheduler. It failed once on a GitHub runner (46.1 Hz
+  vs 50 Hz: the *last* sample woke ~34 ms late, and the old first-to-last rate
+  hinged on that one sample). It now uses the Theil-Sen rate and the best of 3
+  attempts (late wake-ups are one-sided noise). Measured with every CPU core
+  saturated: old check failed 44/150, new check 0/150; a sampler that is really
+  10% off still fails 10/10.
 
 ## 4. Traceability table
 
@@ -113,7 +116,7 @@ parametrised (one row per case in the output).
 |---|---|---|---|---|
 | TC-TIME-01 | No drift: request latency does not accumulate | Fake clock, 30 ms latency, 100 ms period | Start times exactly `i * 0.1` s | `test_sampler.py::test_samples_follow_absolute_schedule_without_drift` |
 | TC-TIME-02 | Overrun handling | Fake clock, requests slower than the period | Next sample runs at once; lateness recorded `[0, 0.15, 0.3]` | `test_sampler.py::test_overrun_runs_next_sample_immediately_and_is_recorded` |
-| TC-TIME-03 | Real-time rate | 21 samples at 50 Hz, wall clock | Achieved rate within 5% of 50 Hz | `test_sampler.py::test_real_timing_is_close_to_plan` |
+| TC-TIME-03 | Real-time rate | 21 samples at 50 Hz, wall clock | Achieved rate (Theil-Sen, best of 3 attempts) within 5% of 50 Hz | `test_sampler.py::test_real_timing_is_close_to_plan` |
 | TC-TIME-04 | Connection delay does not throttle the rate (IPv6 bug) | 20 real requests | Done in under 2 s | `test_regression.py::test_regression_achieved_rate_is_not_throttled_by_connect_delay` |
 | TC-TIME-05 | `timing_stats` is correct | Perfect schedule; one late sample; empty and single-sample runs | Achieved Hz, interval, jitter, lateness, latency match; `{}` / `None` where undefined | `test_edge_cases.py::test_timing_stats_known_values`, `::test_timing_stats_reports_lateness_and_jitter`, `::test_timing_stats_empty_and_single_sample` |
 
@@ -135,7 +138,7 @@ parametrised (one row per case in the output).
 | TC-VIS-01 | Visualisation (bonus): plots are created, and `--no-plots` skips them | CLI run with plots on, then with `--no-plots` (skipped if matplotlib is missing) | `time_series.png` and `histogram.png` exist and are non-empty; none with `--no-plots`. Image content and the comparison plot are not checked | `test_cli.py::test_no_plots_flag_and_default_plots` (partial, see G-4) |
 | TC-VIS-02 | Plots are skipped with a warning when matplotlib is missing | `HAVE_MATPLOTLIB` forced to False | Warning logged; run PASSES; no PNG; `report.md` written | `test_edge_cases_integration.py::test_missing_matplotlib_warns_and_the_run_still_works` |
 | TC-VIS-03 | `report.md` and console summaries have the right content | Run summary (counts, errors, table, drift line, accuracy line), no-valid-measurements case, too-few-samples case, comparison summary, `report.md` after a real run | Expected text present, `No valid measurements.` when empty | `test_edge_cases.py::test_run_summary_content`, `::test_run_summary_with_no_valid_measurements`, `::test_run_summary_with_too_few_samples_for_drift`, `::test_comparison_summary_lists_every_meter_and_pair`, `::test_table_shows_missing_values_as_dash_and_empty_as_no_data`, `test_edge_cases_integration.py::test_report_md_content_after_a_real_run` |
-| TC-VIS-04 | Plot files are real images | One run-all with plots on; a failed-sample series; nothing to draw | 6 per-run PNGs + 1 comparison PNG with the PNG signature; empty input writes nothing | `test_edge_cases_integration.py::test_plots_are_real_png_files`, `::test_time_series_plot_handles_failed_samples`, `::test_plots_skip_when_there_is_nothing_to_draw` (image *content* is not checked) |
+| TC-VIS-04 | Plot files are real images | One run-all with plots on; a failed-sample series; nothing to draw | 9 per-run PNGs (time series, histogram, timing) + 2 comparison PNGs (box plots, dashboard) with the PNG signature; empty input writes nothing | `test_edge_cases_integration.py::test_plots_are_real_png_files`, `::test_time_series_plot_handles_failed_samples`, `::test_plots_skip_when_there_is_nothing_to_draw`, `test_plots.py` (helpers: outliers, rolling median, trend line, log bins; timing and dashboard plots) (image *content* is not checked) |
 
 ### 4.5 Result management (spec 4)
 
@@ -180,7 +183,9 @@ parametrised (one row per case in the output).
 | TC-ERR-08 | Unknown emulator name | `start("fluke")` | `EmulatorStartupError` | `test_emulators.py::test_unregistered_emulator_name` |
 | TC-ERR-09 | Unknown ammeter in `run_test` | `run_test("fluke")` | `ConfigError` | `test_framework.py::test_unknown_ammeter` |
 | TC-ERR-10 | Errors are classified and the verdict fails | Drops and corruption at random | FAIL; success rate between 0 and 1; failures typed `InvalidResponseError` | `test_framework.py::test_error_simulation_fails_verdict_and_classifies_errors` |
-| TC-ERR-11 | Config validation names the bad key | Six invalid overrides | `ConfigError` with the key in the message | `test_results_and_config.py::test_invalid_config_rejected` (params) |
+| TC-CFG-01 | Environment-variable and `--set` overrides | Parsing, nesting, precedence (defaults < file < env < `--set`), `=` inside values, malformed items, value/section clash, unrelated variables ignored; CLI: `--set` and env redirect results, `--set` beats env, `list --set`, bad overrides exit 2 | Values land in the right place with the right type; errors name the variable or key | `test_results_and_config.py` (env/--set section), `test_cli.py::test_set_*`, `::test_environment_*`, `::test_bad_overrides_exit_2` |
+| TC-CFG-02 | Per-ammeter acceptance criteria | Override one ammeter, a subset of keys, a stricter rule than the global one; invalid blocks; via `--set` and env; a session with different verdicts | Only that ammeter uses its own criteria, the rest merge from `analysis.acceptance`; effective criteria archived in `metadata.acceptance` | `test_edge_cases.py::test_per_ammeter_*`, `::test_stricter_per_ammeter_*`, `test_results_and_config.py::test_*per_ammeter_acceptance*`, `test_framework.py::test_per_ammeter_acceptance_gives_different_verdicts_in_one_session` |
+| TC-ERR-11 | Config validation names the bad key (strict: typos with a hint, types, ranges, plot types, duplicate ports, sampling consistency) | Six basic plus 34 strict invalid overrides (`test_strict_validation_rejects`), valid edge cases, shipped configs | `ConfigError` with the key in the message | `test_results_and_config.py::test_invalid_config_rejected` (params) |
 | TC-ERR-12 | Missing or malformed config file | No file; broken YAML | `ConfigError` "not found" / "Invalid YAML" | `test_results_and_config.py::test_missing_and_malformed_files` |
 | TC-ERR-13 | CLI exit code 2 on a known error, one-line message, no stack trace | Missing config, malformed YAML, invalid value, unknown ammeter, inconsistent `-n -d -f`, `-f 0`, `show`/`compare` of an unknown run | Exit 2; `error: ...` on stderr; no `Traceback` | `test_cli.py::test_missing_config_file_exits_2`, `::test_malformed_yaml_exits_2`, `::test_invalid_config_value_exits_2`, `::test_unknown_ammeter_exits_2`, `::test_inconsistent_sampling_arguments_exit_2`, `::test_invalid_frequency_exits_2`, `::test_show_unknown_run_exits_2`, `::test_compare_unknown_run_exits_2` |
 | TC-ERR-14 | CLI exit code 1 when a run fails its criteria | All requests dropped (one ammeter); all readings spiked (session of three) | Exit 1, `FAIL` in the output; the failed run is still archived | `test_cli.py::test_failed_verdict_exits_1`, `::test_one_failing_ammeter_makes_session_exit_1` |

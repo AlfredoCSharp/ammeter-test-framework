@@ -1,8 +1,8 @@
 """Protocol and value-range tests of the provided emulators (the devices under test)."""
 import pytest
 
+from ammeter_framework.testing.emulators import EmulatorStartupError
 from Ammeters.base_ammeter import UNKNOWN_COMMAND_RESPONSE
-from src.testing.emulators import EmulatorStartupError
 from tests.conftest import COMMANDS, PHYSICAL_RANGES, raw_request
 
 pytestmark = pytest.mark.integration
@@ -45,7 +45,7 @@ def test_trailing_newline_in_command_is_accepted(emulator_manager):
 
 def test_port_already_in_use_is_reported_clearly(emulator_manager):
     port = emulator_manager.start("greenlee", 0)
-    from src.testing.emulators import EmulatorManager
+    from ammeter_framework.testing.emulators import EmulatorManager
     with EmulatorManager() as other, pytest.raises(EmulatorStartupError, match="already in use"):
         other.start("entes", port)
 

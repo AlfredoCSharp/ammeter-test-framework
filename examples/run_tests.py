@@ -5,7 +5,7 @@ Minimal example of the framework's Python API (run from the repository root:
 Fix vs. the original: run_test() was called without the ammeter type, the
 results were never printed, and the framework class was an empty stub.
 """
-from src.testing.test_framework import AmmeterTestFramework
+from ammeter_framework.testing.test_framework import AmmeterTestFramework
 
 
 def main():

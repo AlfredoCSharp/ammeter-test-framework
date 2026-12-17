@@ -12,3 +12,10 @@ results/
 .coverage
 htmlcov/
 coverage.xml
+
+# packaging and static-check caches
+build/
+dist/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/

@@ -1,5 +1,5 @@
 # Ammeter test framework configuration.
-# Any key left out falls back to the defaults in src/utils/config.py.
+# Any key left out falls back to the defaults in ammeter_framework/utils/config.py.
 
 testing:
   sampling:
@@ -40,7 +40,7 @@ analysis:
     max_out_of_range: 0
   visualization:
     enabled: true
-    plot_types: [time_series, histogram, comparison]
+    plot_types: [time_series, histogram, timing, comparison, dashboard]
 
 result_management:
   results_dir: results

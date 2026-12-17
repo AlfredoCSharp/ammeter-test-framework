@@ -1,9 +1,13 @@
 """Error simulation: each injected fault surfaces as the right client error."""
 import pytest
 
-from src.simulation.faults import FaultInjector, FaultProfile
-from src.testing.ammeter_client import (AmmeterClient, AmmeterSpec, AmmeterTimeoutError,
-                                        InvalidResponseError)
+from ammeter_framework.simulation.faults import FaultInjector, FaultProfile
+from ammeter_framework.testing.ammeter_client import (
+    AmmeterClient,
+    AmmeterSpec,
+    AmmeterTimeoutError,
+    InvalidResponseError,
+)
 from tests.conftest import COMMANDS
 
 

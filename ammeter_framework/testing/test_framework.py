@@ -15,14 +15,14 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from src.reporting import plots, report
-from src.simulation.faults import FaultInjector, FaultProfile
-from src.testing import analysis
-from src.testing.ammeter_client import AmmeterClient, AmmeterSpec
-from src.testing.emulators import EmulatorManager, port_is_listening
-from src.testing.results import ResultStore, environment_metadata, new_run_id
-from src.testing.sampler import Sampler, SamplingPlan
-from src.utils.config import ConfigError, load_config
+from ammeter_framework.reporting import plots, report
+from ammeter_framework.simulation.faults import FaultInjector, FaultProfile
+from ammeter_framework.testing import analysis
+from ammeter_framework.testing.ammeter_client import AmmeterClient, AmmeterSpec
+from ammeter_framework.testing.emulators import EmulatorManager, port_is_listening
+from ammeter_framework.testing.results import ResultStore, environment_metadata, new_run_id
+from ammeter_framework.testing.sampler import Sampler, SamplingPlan
+from ammeter_framework.utils.config import ConfigError, load_config
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,14 @@ class AmmeterTestFramework:
             injector = FaultInjector(profile)
         self._ports[ammeter_type] = self.emulators.start(ammeter_type, port, injector)
 
+    def client(self, ammeter_type: str) -> AmmeterClient:
+        """A client for one configured ammeter, starting its emulator first if autostart is on."""
+        self._spec(ammeter_type)  # fail fast with a clear ConfigError on an unknown name
+        self._ensure_emulator(ammeter_type)
+        req = self.config["testing"]["request"]
+        return AmmeterClient(self._spec(ammeter_type), req["timeout_seconds"], req["retries"],
+                             req["retry_delay_seconds"])
+
     def sampling_plan(self, **overrides) -> SamplingPlan:
         """
         Build the plan from the config. Overrides (e.g. from the CLI) are laid
@@ -99,11 +107,9 @@ class AmmeterTestFramework:
                                   total_duration_seconds=total_duration_seconds,
                                   sampling_frequency_hz=sampling_frequency_hz)
 
-        self._spec(ammeter_type)  # fail fast with a clear ConfigError on an unknown name
-        self._ensure_emulator(ammeter_type)
-        spec = self._spec(ammeter_type)
+        client = self.client(ammeter_type)
+        spec = client.spec
         req = self.config["testing"]["request"]
-        client = AmmeterClient(spec, req["timeout_seconds"], req["retries"], req["retry_delay_seconds"])
 
         run_id = new_run_id(ammeter_type)
         logger.info("[%s] sampling %d x @ %.3g Hz (%.3g s)", run_id, plan.count, plan.frequency_hz, plan.duration_s)
@@ -114,7 +120,8 @@ class AmmeterTestFramework:
         an_cfg = self.config["analysis"]
         result_analysis = analysis.analyze(sampled, an_cfg["outlier_z_threshold"], spec.expected_range_a,
                                            an_cfg.get("reference_current_a"))
-        verdict = self._verdict(result_analysis)
+        acceptance = self.acceptance_for(ammeter_type)
+        verdict = self._verdict(result_analysis, ammeter_type)
 
         record: Dict[str, Any] = {
             "run_id": run_id,
@@ -126,6 +133,7 @@ class AmmeterTestFramework:
             "metadata": {
                 "host": spec.host, "port": spec.port, "command": spec.command.decode(),
                 "expected_range_a": spec.expected_range_a,
+                "acceptance": acceptance,
                 "sampling_plan": {"count": plan.count, "frequency_hz": plan.frequency_hz,
                                   "duration_s": plan.duration_s},
                 "request": req,
@@ -166,6 +174,8 @@ class AmmeterTestFramework:
         if self._viz_enabled("comparison"):
             plots.plot_comparison({t: [s["value_a"] for s in r["samples"] if s["value_a"] is not None]
                                    for t, r in records.items()}, directory)
+        if self._viz_enabled("dashboard"):
+            plots.plot_dashboard(records, comparison, directory)
         md = ["# Ammeter test session", ""] + [report.run_summary(r) + "\n" for r in records.values()]
         md.append(report.comparison_summary(summary))
         (directory / "report.md").write_text("\n".join(md), encoding="utf-8")
@@ -174,8 +184,15 @@ class AmmeterTestFramework:
         return summary
 
     # ------------------------------------------------------------- internals
-    def _verdict(self, a: Dict[str, dict]) -> Dict[str, Any]:
-        acc = self.config["analysis"]["acceptance"]
+    def acceptance_for(self, ammeter_type: Optional[str] = None) -> Dict[str, Any]:
+        """analysis.acceptance, overridden key by key by ammeters.<name>.acceptance."""
+        acc = dict(self.config["analysis"]["acceptance"])
+        if ammeter_type is not None:
+            acc.update(self.config["ammeters"].get(ammeter_type, {}).get("acceptance") or {})
+        return acc
+
+    def _verdict(self, a: Dict[str, dict], ammeter_type: Optional[str] = None) -> Dict[str, Any]:
+        acc = self.acceptance_for(ammeter_type)
         failures = []
         if a["reliability"]["success_rate"] < acc["min_success_rate"]:
             failures.append(f"success rate {a['reliability']['success_rate']:.1%} "
@@ -201,7 +218,8 @@ class AmmeterTestFramework:
         directory = self.store.save_run(record)
         viz = self.config["analysis"]["visualization"]
         if viz.get("enabled") and record["samples"]:
-            plots.plot_run(record, directory, viz.get("plot_types") or [])
+            plots.plot_run(record, directory, viz.get("plot_types") or [],
+                           self.config["analysis"].get("outlier_z_threshold", 3.0))
         (directory / "report.md").write_text(report.run_summary(record), encoding="utf-8")
         record["directory"] = str(directory)
 

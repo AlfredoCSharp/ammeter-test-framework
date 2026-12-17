@@ -13,8 +13,8 @@ The spec says: *"if you get an error in the code, please fix it and explain the 
 | 5 | `base_ammeter.py` | An exception while handling one client (for example a reset connection) killed the server thread. | Each connection is handled in its own `try`, so one bad client can't take the device down. |
 | 6 | `base_ammeter.py` | There was no way to stop a server, and start-up was "waited for" with `time.sleep(5)` ("if you have problems restarting the servers try increasing sleep time"). | Added a `ready` event, recording of start-up errors, `stop()`, an accept loop with a timeout, `SO_REUSEADDR` on POSIX (not on Windows, where it means "steal the port"), and port 0 support (ephemeral ports for tests). |
 | 7 | `client.py` | Only printed the value and returned nothing; no timeout; didn't handle non-numeric replies. | Returns `float \| None`, with a timeout and parsing. |
-| 8 | `src/utils/logger.py` | Built a log-file path but never attached a handler, so nothing was written (and the default WARNING level hid `info`). | File and console handlers are attached; duplicate handlers are avoided. |
-| 9 | `src/testing/test_framework.py` | `Dict` was used without an import (a `NameError` on import), and the method body was a stub. | Implemented (see below). |
+| 8 | `ammeter_framework/utils/logger.py` | Built a log-file path but never attached a handler, so nothing was written (and the default WARNING level hid `info`). | File and console handlers are attached; duplicate handlers are avoided. |
+| 9 | `ammeter_framework/testing/test_framework.py` | `Dict` was used without an import (a `NameError` on import), and the method body was a stub. | Implemented (see below). |
 | 10 | `examples/run_tests.py` | Called `run_test()` without the required ammeter type, and never printed results. | Rewritten as a small working API example. |
 | 11 | All emulators | `print` on every request flooded the console during sampling. | Switched to `logging` (DEBUG level), so the output is controlled by the log level. |
 | 12 | `requirements.txt` | Listed numpy, scipy, pandas and seaborn, none of which were needed. | Reduced to `pyyaml`, plus optional `matplotlib` and `pytest`. |
@@ -72,6 +72,28 @@ AmmeterTestFramework ──► EmulatorManager (optional autostart, optional Fau
 Each module has one job and can be used and tested on its own. The `Sampler`
 takes any `measure()` callable, so it doesn't know about sockets. `analysis`
 works on plain lists of numbers. `ResultStore` works on plain dictionaries.
+
+**Package layout.** The framework lives in the `ammeter_framework` package and
+is installable through `pyproject.toml` (`pip install -e .`). It was first a
+top-level package called `src`, which would put a module named `src` into
+site-packages on install, a name that can clash with other projects. The
+provided `Ammeters` package keeps its original name and file names so the
+fixes in section 1 stay easy to compare with the original code. Ruff
+(bug-finding rules) and mypy check the code in a separate CI job.
+
+**pytest plugin.** `ammeter_framework/pytest_plugin.py` exposes the framework as
+fixtures, so a test suite can use it without the command line. The framework
+is session-scoped (emulators start once), while `ammeter_run` and
+`ammeter_client` are factories, so one test can drive several meters. The
+config is loaded in `pytest_configure`, which turns a bad config file into a
+usage error before any test runs and lets `ammeter_name` parametrize over the
+configured meters at collection time. Runs are archived in a pytest temporary
+folder unless `--ammeter-results-dir` is given, so tests leave nothing behind.
+The entry point carries the module's own name, so loading it from the root
+`conftest.py` and through the entry point is one plugin to pytest, never two.
+It is loaded from `conftest.py` rather than with `-p`, and it imports the
+framework lazily, because pytest-cov only measures code imported after it
+starts.
 
 ### Unified measurement API
 
@@ -196,7 +218,7 @@ So the framework separates what can be measured from what can't:
 
 ### Verdict
 
-Each run is PASS/FAIL against configurable acceptance criteria
+Each run is PASS/FAIL against configurable acceptance criteria (`analysis.acceptance`, overridable key by key under `ammeters.<name>.acceptance`; the criteria used are archived with the run)
 (`min_success_rate`, `max_out_of_range`), with the reasons listed. The CLI
 exit code follows the verdict, so the framework can gate a CI pipeline.
 
@@ -206,7 +228,7 @@ exit code follows the verdict, so the framework can gate a CI pipeline.
 
 | Layer | Strategy |
 |---|---|
-| Config | Validated at start-up; `ConfigError` names the bad key. Nothing runs on an invalid config. |
+| Config | Validated strictly at start-up: unknown keys (typos, with a "did you mean" hint), wrong types (a quoted `"false"` is not a boolean), out-of-range numbers, unknown plot types, duplicate ammeter ports and inconsistent count/duration/frequency are all rejected. `ConfigError` names the bad key and the CLI exits with code 2. Nothing runs on an invalid config. Values can also come from `AMMETER__SECTION__KEY` environment variables and repeatable `--set key=value` options (precedence: defaults < file < env < `--set`); they are merged before validation, so they get exactly the same checks as the file. |
 | Emulators | Port already in use, start-up timeout and unknown names → `EmulatorStartupError` with a clear message. One bad client never stops a server. |
 | Requests | Timeout on every request, typed errors, retries. |
 | Sampling | A failed sample is recorded and sampling continues. One bad reading never aborts a run. |
@@ -217,7 +239,7 @@ exit code follows the verdict, so the framework can gate a CI pipeline.
 
 ## 5. Error simulation (bonus)
 
-`src/simulation/faults.py` wraps the emulator's `handle_request` hook, so the
+`ammeter_framework/simulation/faults.py` wraps the emulator's `handle_request` hook, so the
 devices' code is unchanged and faults reach the client exactly like real
 device faults:
 

@@ -8,10 +8,10 @@ import math
 
 import pytest
 
-from src.reporting import report
-from src.testing import analysis, results
-from src.testing.results import ResultStore
-from src.testing.sampler import Sample, Sampler, SamplingPlan, SamplingResult
+from ammeter_framework.reporting import report
+from ammeter_framework.testing import analysis, results
+from ammeter_framework.testing.results import ResultStore
+from ammeter_framework.testing.sampler import Sample, Sampler, SamplingPlan, SamplingResult
 
 pytestmark = pytest.mark.unit
 
@@ -172,7 +172,7 @@ def test_very_high_frequency_schedule_is_exact_with_fake_clock():
 
 
 def test_all_samples_failing_is_recorded_not_raised():
-    from src.testing.ammeter_client import InvalidResponseError
+    from ammeter_framework.testing.ammeter_client import InvalidResponseError
 
     def broken():
         raise InvalidResponseError("empty")
@@ -335,7 +335,7 @@ def test_verdict_follows_the_configured_acceptance_criteria(framework):
 
 # ------------------------------------------------------- config / logger edges
 def test_config_file_must_be_a_mapping(tmp_path):
-    from src.utils.config import ConfigError, load_config
+    from ammeter_framework.utils.config import ConfigError, load_config
     bad = tmp_path / "list.yaml"
     bad.write_text("- just\n- a list\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="must be a mapping"):
@@ -343,14 +343,15 @@ def test_config_file_must_be_a_mapping(tmp_path):
 
 
 def test_config_without_any_ammeter_is_rejected():
-    from src.utils.config import ConfigError, load_config
+    from ammeter_framework.utils.config import ConfigError, load_config
     with pytest.raises(ConfigError, match="at least one ammeter"):
         load_config(None, {"ammeters": None})
 
 
 def test_logger_writes_every_level_to_the_file(tmp_path):
     from pathlib import Path
-    from src.utils.logger import TestLogger
+
+    from ammeter_framework.utils.logger import TestLogger
     log = TestLogger("levels", log_dir=str(tmp_path))
     log.debug("d-msg")
     log.info("i-msg")
@@ -360,3 +361,30 @@ def test_logger_writes_every_level_to_the_file(tmp_path):
     text = Path(log.log_file).read_text(encoding="utf-8")
     for level, msg in (("DEBUG", "d-msg"), ("INFO", "i-msg"), ("WARNING", "w-msg"), ("ERROR", "e-msg")):
         assert level in text and msg in text
+
+
+# ------------------------------------------------ per-ammeter acceptance criteria
+def test_per_ammeter_acceptance_overrides_only_that_ammeter(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=1.0, max_out_of_range=0)
+    framework.config["ammeters"]["greenlee"]["acceptance"] = {"min_success_rate": 0.5}
+    bad = _analysis(success_rate=0.6)
+    assert framework._verdict(bad, "greenlee")["status"] == "PASS"     # relaxed for greenlee
+    assert framework._verdict(bad, "entes")["status"] == "FAIL"        # global rule elsewhere
+    assert framework._verdict(bad)["status"] == "FAIL"                 # no ammeter: global rule
+
+
+def test_per_ammeter_acceptance_merges_key_by_key(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=1.0, max_out_of_range=2)
+    framework.config["ammeters"]["greenlee"]["acceptance"] = {"min_success_rate": 0.5}
+    assert framework.acceptance_for("greenlee") == {"min_success_rate": 0.5, "max_out_of_range": 2}
+    assert framework.acceptance_for("entes") == {"min_success_rate": 1.0, "max_out_of_range": 2}
+    assert framework.acceptance_for() == {"min_success_rate": 1.0, "max_out_of_range": 2}
+
+
+def test_stricter_per_ammeter_rule_can_fail_a_run_the_global_rule_accepts(framework):
+    framework.config["analysis"]["acceptance"].update(min_success_rate=0.5, max_out_of_range=5)
+    framework.config["ammeters"]["circutor"]["acceptance"] = {"max_out_of_range": 0}
+    one_bad = _analysis(out_of_range=1)
+    assert framework._verdict(one_bad, "entes")["status"] == "PASS"
+    v = framework._verdict(one_bad, "circutor")
+    assert v["status"] == "FAIL" and "outside the expected range" in v["reasons"][0]

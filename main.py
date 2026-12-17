@@ -1,9 +1,9 @@
 import threading
 
 from Ammeters.Circutor_Ammeter import CircutorAmmeter
+from Ammeters.client import request_current_from_ammeter
 from Ammeters.Entes_Ammeter import EntesAmmeter
 from Ammeters.Greenlee_Ammeter import GreenleeAmmeter
-from Ammeters.client import request_current_from_ammeter
 
 # Ports and commands as documented in README.md / config/config.yaml.
 # Original bugs fixed here (see docs/DESIGN.md -> "Fixes to the provided code"):
@@ -33,7 +33,7 @@ if __name__ == "__main__":
         if emulator.startup_error:
             raise SystemExit(f"{type(emulator).__name__} could not start: {emulator.startup_error}")
 
-    for _, port, command in AMMETERS:
+    for _cls, port, command in AMMETERS:
         request_current_from_ammeter(port, command)
 
     for emulator in emulators:

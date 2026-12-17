@@ -10,11 +10,11 @@ import socket
 import threading
 from typing import Dict, Optional, Type
 
+from ammeter_framework.simulation.faults import FaultInjector
 from Ammeters.base_ammeter import AmmeterEmulatorBase
 from Ammeters.Circutor_Ammeter import CircutorAmmeter
 from Ammeters.Entes_Ammeter import EntesAmmeter
 from Ammeters.Greenlee_Ammeter import GreenleeAmmeter
-from src.simulation.faults import FaultInjector
 
 logger = logging.getLogger(__name__)
 
