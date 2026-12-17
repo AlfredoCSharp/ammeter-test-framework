@@ -2,6 +2,10 @@
 
 # Read ALL the document before starting the exercise
 
+> **Source document:** this file is the Markdown version of the official assignment PDF,
+> [ammeter-test-specification.pdf](ammeter-test-specification.pdf). Both have the same content
+> (including the setup diagram) and together they make up the task requirements.
+
 ## Objective
 Design a comprehensive testing framework for current measurement systems using multiple ammeter types, demonstrating software testing skills in an embedded systems context.
 

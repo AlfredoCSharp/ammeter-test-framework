@@ -10,7 +10,7 @@ compares the meters against each other. Faults can be injected into the
 emulators to show how the framework handles a misbehaving device.
 
 - **Design decisions and fixes to the provided code:** [docs/DESIGN.md](docs/DESIGN.md)
-- **Original assignment:** [Exam/ammeter-test-specification.md](Exam/ammeter-test-specification.md)
+- **Original assignment:** [Exam/ammeter-test-specification.md](Exam/ammeter-test-specification.md) (official PDF: [Exam/ammeter-test-specification.pdf](Exam/ammeter-test-specification.pdf), same content)
 - **Sample output:** [sample_results/](sample_results/)
 
 ---
