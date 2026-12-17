@@ -166,6 +166,8 @@ class AmmeterTestFramework:
         if self._viz_enabled("comparison"):
             plots.plot_comparison({t: [s["value_a"] for s in r["samples"] if s["value_a"] is not None]
                                    for t, r in records.items()}, directory)
+        if self._viz_enabled("dashboard"):
+            plots.plot_dashboard(records, comparison, directory)
         md = ["# Ammeter test session", ""] + [report.run_summary(r) + "\n" for r in records.values()]
         md.append(report.comparison_summary(summary))
         (directory / "report.md").write_text("\n".join(md), encoding="utf-8")
@@ -201,7 +203,8 @@ class AmmeterTestFramework:
         directory = self.store.save_run(record)
         viz = self.config["analysis"]["visualization"]
         if viz.get("enabled") and record["samples"]:
-            plots.plot_run(record, directory, viz.get("plot_types") or [])
+            plots.plot_run(record, directory, viz.get("plot_types") or [],
+                           self.config["analysis"].get("outlier_z_threshold", 3.0))
         (directory / "report.md").write_text(report.run_summary(record), encoding="utf-8")
         record["directory"] = str(directory)
 

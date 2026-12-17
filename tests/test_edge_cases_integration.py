@@ -180,7 +180,8 @@ def test_session_where_every_request_fails(tmp_path):
     assert all(row["score"] == 0.0 for row in summary["comparison"]["table"])
     text = (tmp_path / "results" / "comparisons").glob("*/report.md").__next__().read_text(encoding="utf-8")
     assert "No valid measurements." in text and "Cross-ammeter comparison" in text
-    assert not list((tmp_path / "results").rglob("*.png"))  # nothing to plot, and no crash
+    # no readings: no per-run plots and no box plot, but the dashboard still shows the 0 % reliability
+    assert {p.name for p in (tmp_path / "results").rglob("*.png")} == {"dashboard.png"}
 
 
 @pytest.mark.slow
@@ -244,8 +245,9 @@ def test_plots_are_real_png_files(tmp_path, matplotlib_available):
     with AmmeterTestFramework(str(ROOT / "config/config.yaml"), overrides) as fw:
         summary = fw.run_all()
     pngs = list((tmp_path / "results").rglob("*.png"))
-    assert {p.name for p in pngs} == {"time_series.png", "histogram.png", "comparison.png"}
-    assert len(pngs) == 3 * 2 + 1  # two per run, one for the comparison
+    assert {p.name for p in pngs} == {"time_series.png", "histogram.png", "timing.png",
+                                      "comparison.png", "dashboard.png"}
+    assert len(pngs) == 3 * 3 + 2  # three per run, two for the comparison
     assert all(p.read_bytes()[:8] == PNG_SIGNATURE and p.stat().st_size > 1000 for p in pngs)
     assert (summary["directory"] and (tmp_path / "results" / "comparisons")).exists()
 

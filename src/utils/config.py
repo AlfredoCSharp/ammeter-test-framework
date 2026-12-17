@@ -60,7 +60,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "visualization": {
             "enabled": True,
-            "plot_types": ["time_series", "histogram", "comparison"],
+            "plot_types": ["time_series", "histogram", "timing", "comparison", "dashboard"],
         },
     },
     "result_management": {

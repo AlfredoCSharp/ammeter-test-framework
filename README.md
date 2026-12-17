@@ -35,8 +35,7 @@ The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md
 | Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
 | Bonus: error simulation | `src/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
 | Bonus: configuration-driven | `config/config.yaml`, validated at start-up | `test_results_and_config.py` |
-| Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_hang_guard.py` | the hang guard itself: a deliberately hanging test is killed fast, with the stuck stack in the output |
-| `test_regression.py` |
+| Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_regression.py` (one test per fix); `test_hang_guard.py` (a deliberately hanging test is killed fast, with the stuck stack in the output) |
 | Minimal dependencies, cross-platform | Standard library + `pyyaml`; CI on Windows, Ubuntu, macOS | GitHub Actions workflow |
 | README, sample results, design notes | This file, [sample_results/](sample_results/), [docs/DESIGN.md](docs/DESIGN.md) | - |
 
@@ -76,7 +75,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 212 automated tests, about 55 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 227 automated tests, about 70 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -164,11 +163,13 @@ results/
 ├── runs/<run_id>/
 │   ├── result.json                      metadata, config used, every raw sample, full analysis, verdict
 │   ├── report.md                        human-readable summary
-│   ├── time_series.png                  readings over time, mean ±1σ, failed samples in red
-│   └── histogram.png
+│   ├── time_series.png                  readings, mean ±1σ, outliers, rolling median, drift trend, failed samples
+│   ├── histogram.png                    distribution (log-spaced bins when the data is very skewed)
+│   └── timing.png                       sampling interval vs the planned period, and request latency
 └── comparisons/<comparison_id>/
     ├── comparison.json                  ranking, pairwise statistics, links to the run IDs
     ├── comparison.png                   box plots: absolute (log scale) and relative spread
+    ├── dashboard.png                    ECDF overlay, normalised time series, reliability score and success rate
     └── report.md                        the whole session in one page
 ```
 
@@ -211,6 +212,10 @@ One reading series (ENTES, 5 s at 20 Hz) and the cross-ammeter comparison from t
 ![ENTES readings over time](sample_results/runs/20261214T084456_entes_4478a206/time_series.png)
 
 ![Comparison of the three ammeters](sample_results/comparisons/20261214T084507_6d1b0db3/comparison.png)
+
+![Comparison dashboard](sample_results/comparisons/20261214T084507_6d1b0db3/dashboard.png)
+
+![Greenlee timing](sample_results/runs/20261214T084450_greenlee_b834affe/timing.png)
 
 The three meters measure different ranges, so the left panel uses a log scale and the right panel divides each series by its own mean. Greenlee's long tail of high readings comes from dividing by a resistance as small as 0.1 ohm.
 
