@@ -1,7 +1,7 @@
 import logging
 
+from ammeter_framework.utils.Utils import generate_random_float
 from Ammeters.base_ammeter import AmmeterEmulatorBase
-from src.utils.Utils import generate_random_float
 
 logger = logging.getLogger(__name__)
 

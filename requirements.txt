@@ -9,3 +9,8 @@ pytest>=7.0
 
 # Optional - coverage report: python -m pytest --cov
 pytest-cov>=4.0
+
+# Optional - static checks (also: pip install -e ".[lint]"); CI runs both
+ruff>=0.6
+mypy>=1.10
+types-PyYAML

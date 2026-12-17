@@ -2,8 +2,8 @@ import statistics
 
 import pytest
 
-from src.testing import analysis
-from src.testing.sampler import Sample, SamplingPlan, SamplingResult
+from ammeter_framework.testing import analysis
+from ammeter_framework.testing.sampler import Sample, SamplingPlan, SamplingResult
 
 VALUES = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
 

@@ -27,13 +27,13 @@ The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md
 | **1. Unified measurement API** (3 ammeter types, consistent results) | `AmmeterClient.measure()` returns amperes or raises a typed `MeasurementError`; vendor details only in config | `test_client.py`, `test_emulators.py`, `test_framework.py` |
 | **2. Sampling**: count, duration, frequency, precise timing | `SamplingPlan` (any two of the three) and a drift-free `Sampler` on an absolute schedule | `test_sampler.py` (fake clock + real clock), `test_cli.py` |
 | **3. Analysis**: mean, median, std dev, min, max | `analysis.describe()` and more (CV, 95% CI, outliers, expected range) | `test_analysis.py`, `test_edge_cases.py` |
-| Bonus: visualisation, performance consistency | `src/reporting/plots.py`; drift via Theil-Sen slope and a permutation test | `test_analysis.py`, `test_edge_cases_integration.py` |
+| Bonus: visualisation, performance consistency | `ammeter_framework/reporting/plots.py`; drift via Theil-Sen slope and a permutation test | `test_analysis.py`, `test_edge_cases_integration.py` |
 | **4. Result management**: unique ID, metadata, retrieval, comparison | `ResultStore`: `run_id`, `result.json`, `index.jsonl`, `list`/`show`/`compare` | `test_results_and_config.py`, `test_cli.py` |
 | **5. Accuracy** (bonus): compare types, relative accuracy, most reliable | `analysis.compare()`: reliability score, Welch t, Cohen's d, accuracy vs a reference | `test_analysis.py`, `test_edge_cases.py` |
 | Comprehensive error handling | Typed errors, retries, timeouts, config validation, exit codes 0/1/2 ([DESIGN.md §4](docs/DESIGN.md)) | `test_client.py`, `test_cli.py`, `test_edge_cases*.py` |
 | Clear, informative reporting | `report.md` per run and per session, console summaries | `test_edge_cases.py`, `test_framework.py` |
 | Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
-| Bonus: error simulation | `src/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
+| Bonus: error simulation | `ammeter_framework/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
 | Bonus: configuration-driven | `config/config.yaml`, strictly validated at start-up (typos, types, ranges, duplicate ports); overridable by `AMMETER__*` env vars and `--set` | `test_results_and_config.py` |
 | Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_regression.py` (one test per fix); `test_hang_guard.py` (a deliberately hanging test is killed fast, with the stuck stack in the output) |
 | Minimal dependencies, cross-platform | Standard library + `pyyaml`; CI on Windows, Ubuntu, macOS | GitHub Actions workflow |
@@ -71,7 +71,7 @@ Each box is a module that can be used and tested on its own; see
 Requires Python 3.10+ (developed and tested on Python 3.13, Windows 11).
 
 ```sh
-pip install -r requirements.txt
+pip install -r requirements.txt   # or, as an installable package: pip install -e ".[dev]"
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
@@ -86,6 +86,11 @@ python -m pytest               # 309 automated tests, about 70 s (about 15 s wit
 | `matplotlib` | plots | optional: without it, plots are skipped with a warning |
 | `pytest` | test suite | only for running the tests |
 | `pytest-cov` | coverage report | optional: only for `python -m pytest --cov` |
+| `ruff`, `mypy`, `types-PyYAML` | static checks | optional: development only (see [Static checks](#static-checks)) |
+
+The project is also a standard package ([pyproject.toml](pyproject.toml)): `pip install -e .`
+installs `ammeter_framework` and the provided `Ammeters` emulators with only `pyyaml`; the extras
+`[plots]`, `[test]`, `[lint]` and `[dev]` (all three) add the optional libraries.
 
 All statistics use the Python standard library (`statistics`, `math`), so
 `numpy`, `scipy`, `pandas` and `seaborn` from the original `requirements.txt`
@@ -122,7 +127,7 @@ directly in CI.
 ### Python API
 
 ```python
-from src.testing.test_framework import AmmeterTestFramework
+from ammeter_framework.testing.test_framework import AmmeterTestFramework
 
 with AmmeterTestFramework("config/config.yaml") as fw:          # starts emulators as needed
     record = fw.run_test("greenlee", measurements_count=50, sampling_frequency_hz=10)
@@ -141,7 +146,7 @@ with AmmeterTestFramework("config/config.yaml") as fw:          # starts emulato
 ## Configuration (`config/config.yaml`)
 
 Everything is configuration-driven. Any key you leave out falls back to the
-defaults in `src/utils/config.py`. Invalid values are rejected at start-up with
+defaults in `ammeter_framework/utils/config.py`. Invalid values are rejected at start-up with
 a message that names the key.
 
 | Section | What it controls |
@@ -326,7 +331,7 @@ python -m pytest --cov --cov-report=html   # browsable report in htmlcov/
 ```
 
 Settings are in [.coveragerc](.coveragerc); a normal `python -m pytest` does not measure anything.
-At the time of writing: **94.5%** (line + branch) over `src/`, `Ammeters/`, `run_tests.py` and `main.py`,
+At the time of writing: **94.5%** (line + branch) over `ammeter_framework/`, `Ammeters/`, `run_tests.py` and `main.py`,
 and CI fails below 90%. Two honest caveats:
 
 - Commands that the tests start as **subprocesses** (`test_cli.py`, the `main.py` demo test) are not
@@ -337,6 +342,19 @@ and CI fails below 90%. Two honest caveats:
 
 ---
 
+## Static checks
+
+```sh
+ruff check .      # pyflakes, bugbear, pycodestyle, import order
+mypy              # type check of ammeter_framework/, Ammeters/, run_tests.py, main.py
+```
+
+Both are configured in [pyproject.toml](pyproject.toml) and run as the `lint` job in CI. Ruff uses the
+bug-finding rule sets only; line length and code formatting are not enforced, so adopting it did not
+rewrite every file.
+
+---
+
 ## Project structure
 
 ```
@@ -344,7 +362,7 @@ Ammeters/                   provided emulators (bugs fixed; see docs/DESIGN.md)
 config/
   config.yaml               default configuration
   error_simulation.yaml     fault-injection profile
-src/
+ammeter_framework/
   testing/
     ammeter_client.py       unified measurement API + error types
     sampler.py              sampling plan + drift-free scheduler
@@ -360,12 +378,14 @@ run_tests.py                command-line interface
 main.py                     original demo (fixed)
 sample_results/             example output
 docs/DESIGN.md              design decisions and fixes
+pyproject.toml              package metadata, Ruff and mypy settings
+LICENSE                     MIT
 ```
 
 ### Adding a fourth ammeter
 
 1. Write an emulator class (subclass `AmmeterEmulatorBase`: `get_current_command` + `measure_current`).
-2. Register it in `EMULATOR_CLASSES` in `src/testing/emulators.py`.
+2. Register it in `EMULATOR_CLASSES` in `ammeter_framework/testing/emulators.py`.
 3. Add a block under `ammeters:` in `config.yaml` (port, command, expected range).
 
 The framework code doesn't change. For a real device you'd skip steps 1 and 2
@@ -380,3 +400,9 @@ and set `emulators.autostart: false`.
 | Greenlee | 5000 | `MEASURE_GREENLEE -get_measurement` | Ohm's law: I = V / R, V 1–10 V, R 0.1–100 Ω | 0.01 – 100 A |
 | ENTES | 5001 | `MEASURE_ENTES -get_data` | Hall effect: I = B · K, B 0.01–0.1 T, K 500–2000 | 5 – 200 A |
 | CIRCUTOR | 5002 | `MEASURE_CIRCUTOR -get_measurement` | Rogowski coil: I = Σ V·Δt, 10 samples, V 0.1–1 V, Δt 1–10 ms | 0.001 – 0.1 A |
+
+---
+
+## License
+
+[MIT](LICENSE)

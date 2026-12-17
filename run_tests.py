@@ -15,13 +15,13 @@ import argparse
 import logging
 import sys
 
-from src.reporting import report
-from src.testing.ammeter_client import MeasurementError
-from src.testing.emulators import EmulatorStartupError
-from src.testing.results import ResultStore
-from src.testing.sampler import SamplingConfigError
-from src.testing.test_framework import AmmeterTestFramework
-from src.utils.config import ConfigError, deep_merge, load_config, set_overrides
+from ammeter_framework.reporting import report
+from ammeter_framework.testing.ammeter_client import MeasurementError
+from ammeter_framework.testing.emulators import EmulatorStartupError
+from ammeter_framework.testing.results import ResultStore
+from ammeter_framework.testing.sampler import SamplingConfigError
+from ammeter_framework.testing.test_framework import AmmeterTestFramework
+from ammeter_framework.utils.config import ConfigError, deep_merge, load_config, set_overrides
 
 
 def build_parser() -> argparse.ArgumentParser:

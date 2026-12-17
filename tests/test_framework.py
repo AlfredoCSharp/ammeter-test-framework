@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 import run_tests
-from src.testing.test_framework import AmmeterTestFramework
-from src.utils.config import ConfigError
+from ammeter_framework.testing.test_framework import AmmeterTestFramework
+from ammeter_framework.utils.config import ConfigError
 from tests.conftest import ROOT, ephemeral_overrides
 
 

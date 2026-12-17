@@ -5,6 +5,7 @@ skipped with a warning and everything else still works.
 import logging
 import math
 import statistics
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -103,7 +104,7 @@ def _plot_timing(record: dict, samples: List[dict], out_dir: Path) -> Optional[P
     if len(samples) < 2:
         return None
     times = [s["actual_s"] for s in samples]
-    intervals = [b - a for a, b in zip(times, times[1:])]
+    intervals = [b - a for a, b in pairwise(times)]
     timing = record["analysis"].get("timing") or {}
     freq = timing.get("planned_frequency_hz")
     period = 1.0 / freq if freq else statistics.median(intervals)
@@ -115,7 +116,7 @@ def _plot_timing(record: dict, samples: List[dict], out_dir: Path) -> Optional[P
     ax1.legend(fontsize=8)
     ax1.grid(alpha=0.3)
     if any(x is not None for x in latencies):
-        pts = [(t_, x * 1000) for t_, x in zip(times, latencies) if x is not None]
+        pts = [(t_, x * 1000) for t_, x in zip(times, latencies, strict=True) if x is not None]
         ax2.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=3, lw=1, color="C4")
     ax2.set(xlabel="time since start [s]", ylabel="latency [ms]")
     ax2.grid(alpha=0.3)

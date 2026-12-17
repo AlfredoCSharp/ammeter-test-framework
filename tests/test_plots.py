@@ -1,9 +1,11 @@
 """Visualisation: pure helpers (no matplotlib needed) and the new plot types."""
+from itertools import pairwise
+
 import pytest
 
-pytestmark = pytest.mark.unit
+from ammeter_framework.reporting import plots
 
-from src.reporting import plots
+pytestmark = pytest.mark.unit
 
 
 # ------------------------------------------------------------ pure helpers
@@ -44,7 +46,7 @@ def test_histogram_edges_log_for_skewed_data():
     edges = plots.histogram_edges([0.01, 0.1, 5.0], 10)
     assert isinstance(edges, list) and len(edges) == 11
     assert edges[0] == pytest.approx(0.01) and edges[-1] == pytest.approx(5.0)
-    assert all(b > a for a, b in zip(edges, edges[1:]))
+    assert all(b > a for a, b in pairwise(edges))
 
 
 def test_histogram_edges_never_log_with_non_positive_values():

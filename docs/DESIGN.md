@@ -13,8 +13,8 @@ The spec says: *"if you get an error in the code, please fix it and explain the 
 | 5 | `base_ammeter.py` | An exception while handling one client (for example a reset connection) killed the server thread. | Each connection is handled in its own `try`, so one bad client can't take the device down. |
 | 6 | `base_ammeter.py` | There was no way to stop a server, and start-up was "waited for" with `time.sleep(5)` ("if you have problems restarting the servers try increasing sleep time"). | Added a `ready` event, recording of start-up errors, `stop()`, an accept loop with a timeout, `SO_REUSEADDR` on POSIX (not on Windows, where it means "steal the port"), and port 0 support (ephemeral ports for tests). |
 | 7 | `client.py` | Only printed the value and returned nothing; no timeout; didn't handle non-numeric replies. | Returns `float \| None`, with a timeout and parsing. |
-| 8 | `src/utils/logger.py` | Built a log-file path but never attached a handler, so nothing was written (and the default WARNING level hid `info`). | File and console handlers are attached; duplicate handlers are avoided. |
-| 9 | `src/testing/test_framework.py` | `Dict` was used without an import (a `NameError` on import), and the method body was a stub. | Implemented (see below). |
+| 8 | `ammeter_framework/utils/logger.py` | Built a log-file path but never attached a handler, so nothing was written (and the default WARNING level hid `info`). | File and console handlers are attached; duplicate handlers are avoided. |
+| 9 | `ammeter_framework/testing/test_framework.py` | `Dict` was used without an import (a `NameError` on import), and the method body was a stub. | Implemented (see below). |
 | 10 | `examples/run_tests.py` | Called `run_test()` without the required ammeter type, and never printed results. | Rewritten as a small working API example. |
 | 11 | All emulators | `print` on every request flooded the console during sampling. | Switched to `logging` (DEBUG level), so the output is controlled by the log level. |
 | 12 | `requirements.txt` | Listed numpy, scipy, pandas and seaborn, none of which were needed. | Reduced to `pyyaml`, plus optional `matplotlib` and `pytest`. |
@@ -72,6 +72,14 @@ AmmeterTestFramework ──► EmulatorManager (optional autostart, optional Fau
 Each module has one job and can be used and tested on its own. The `Sampler`
 takes any `measure()` callable, so it doesn't know about sockets. `analysis`
 works on plain lists of numbers. `ResultStore` works on plain dictionaries.
+
+**Package layout.** The framework lives in the `ammeter_framework` package and
+is installable through `pyproject.toml` (`pip install -e .`). It was first a
+top-level package called `src`, which would put a module named `src` into
+site-packages on install, a name that can clash with other projects. The
+provided `Ammeters` package keeps its original name and file names so the
+fixes in section 1 stay easy to compare with the original code. Ruff
+(bug-finding rules) and mypy check the code in a separate CI job.
 
 ### Unified measurement API
 
@@ -217,7 +225,7 @@ exit code follows the verdict, so the framework can gate a CI pipeline.
 
 ## 5. Error simulation (bonus)
 
-`src/simulation/faults.py` wraps the emulator's `handle_request` hook, so the
+`ammeter_framework/simulation/faults.py` wraps the emulator's `handle_request` hook, so the
 devices' code is unchanged and faults reach the client exactly like real
 device faults:
 

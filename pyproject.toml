@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ammeter-test-framework"
+version = "1.0.0"
+description = "Configuration-driven framework for testing current-measurement devices (emulated Greenlee, ENTES and CIRCUTOR ammeters)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alfredo Kofman" }]
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6.0"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.optional-dependencies]
+plots = ["matplotlib>=3.5"]
+test = ["pytest>=7.0", "pytest-cov>=4.0"]
+lint = ["ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+dev = ["ammeter-test-framework[plots,test,lint]"]
+
+[tool.setuptools.packages.find]
+include = ["ammeter_framework*", "Ammeters*"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+extend-exclude = ["sample_results"]
+
+[tool.ruff.lint]
+# Bug-finding rules: E/W pycodestyle, F pyflakes, I import order, B bugbear.
+# Line length is left to review (E501), and the formatter is not enforced, so that
+# adopting Ruff did not rewrite every file.
+select = ["E", "W", "F", "I", "B"]
+ignore = ["E501"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.10"
+files = ["ammeter_framework", "Ammeters", "run_tests.py", "main.py"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true

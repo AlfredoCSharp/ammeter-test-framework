@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.testing.emulators import EmulatorManager  # noqa: E402
-from src.testing.test_framework import AmmeterTestFramework  # noqa: E402
+from ammeter_framework.testing.emulators import EmulatorManager  # noqa: E402
+from ammeter_framework.testing.test_framework import AmmeterTestFramework  # noqa: E402
 from tests.hang_guard import hang_guard, pytest_configure  # noqa: E402,F401  (autouse guard + marker)
 
 # Physical bounds derived from each emulator's formula (see README).
@@ -49,7 +49,7 @@ def ephemeral_overrides(tmp_path, **extra):
         "testing": {"sampling": {"measurements_count": 10, "sampling_frequency_hz": 50,
                                  "total_duration_seconds": None}},
     }
-    from src.utils.config import deep_merge
+    from ammeter_framework.utils.config import deep_merge
     return deep_merge(overrides, extra)
 
 

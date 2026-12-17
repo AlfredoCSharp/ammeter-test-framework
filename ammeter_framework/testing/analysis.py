@@ -11,7 +11,8 @@ Result analysis. Uses only the standard library (`statistics`, `math`, `random`)
 import math
 import random
 import statistics
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from itertools import pairwise
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .sampler import SamplingResult
 
@@ -68,7 +69,7 @@ def timing_stats(result: SamplingResult) -> Dict[str, Optional[float]]:
     lateness = [s.actual_s - s.scheduled_s for s in samples]
     latency = [s.latency_s for s in samples]
     starts = [s.actual_s for s in samples]
-    intervals = [b - a for a, b in zip(starts, starts[1:])]
+    intervals = [b - a for a, b in pairwise(starts)]
     achieved_hz = (len(starts) - 1) / (starts[-1] - starts[0]) if len(starts) > 1 and starts[-1] > starts[0] else None
     return {
         "planned_frequency_hz": result.plan.frequency_hz,
@@ -155,7 +156,7 @@ def analyze(result: SamplingResult, outlier_z: float = 3.0,
             reference_a: Optional[float] = None) -> Dict[str, dict]:
     values = result.values
     total = len(result.samples)
-    analysis = {
+    analysis: Dict[str, dict] = {
         "measurement": describe(values, outlier_z, expected_range),
         "timing": timing_stats(result),
         "consistency": consistency(values),
@@ -234,8 +235,8 @@ def compare(runs: Dict[str, Tuple[Sequence[float], Dict[str, dict]]]) -> Dict[st
     Returns a ranking by reliability score, a precision ranking by CV,
     an accuracy ranking (if a reference was given) and pairwise statistics.
     """
-    rows: List[Dict[str, object]] = []
-    for name, (values, analysis) in runs.items():
+    rows: List[Dict[str, Any]] = []
+    for name, (_values, analysis) in runs.items():
         m = analysis["measurement"]
         rows.append({
             "ammeter": name,

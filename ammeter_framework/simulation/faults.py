@@ -81,5 +81,6 @@ class FaultInjector:
         return faulty_handler
 
     def attach(self, emulator: AmmeterEmulatorBase) -> AmmeterEmulatorBase:
-        emulator.handle_request = self.wrap(emulator.handle_request)
+        # Deliberate monkey-patch of the instance method: the emulator code stays untouched.
+        emulator.handle_request = self.wrap(emulator.handle_request)  # type: ignore[method-assign, assignment]
         return emulator

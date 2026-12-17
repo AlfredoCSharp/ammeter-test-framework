@@ -18,17 +18,17 @@ from pathlib import Path
 import pytest
 
 import main as main_demo
+from ammeter_framework.testing import ammeter_client
+from ammeter_framework.testing.ammeter_client import AmmeterClient, AmmeterSpec
+from ammeter_framework.testing.emulators import port_is_listening
+from ammeter_framework.testing.test_framework import AmmeterTestFramework
+from ammeter_framework.utils.config import ConfigError, load_config
+from ammeter_framework.utils.logger import TestLogger
 from Ammeters.base_ammeter import UNKNOWN_COMMAND_RESPONSE
 from Ammeters.Circutor_Ammeter import CircutorAmmeter
 from Ammeters.client import request_current_from_ammeter
 from Ammeters.Entes_Ammeter import EntesAmmeter
 from Ammeters.Greenlee_Ammeter import GreenleeAmmeter
-from src.testing import ammeter_client
-from src.testing.ammeter_client import AmmeterClient, AmmeterSpec
-from src.testing.emulators import EmulatorManager, port_is_listening
-from src.testing.test_framework import AmmeterTestFramework
-from src.utils.config import ConfigError, load_config
-from src.utils.logger import TestLogger
 from tests.conftest import COMMANDS, ROOT, ephemeral_overrides, raw_request
 
 EMULATOR_CLASSES = {"greenlee": GreenleeAmmeter, "entes": EntesAmmeter, "circutor": CircutorAmmeter}
@@ -210,7 +210,7 @@ def test_regression_logger_actually_writes_to_file(tmp_path):
 @pytest.mark.integration
 def test_regression_framework_imports_and_run_test_returns_a_result(framework):
     """Fix 9: test_framework.py raised NameError on import (Dict) and run_test was an empty stub."""
-    module = importlib.import_module("src.testing.test_framework")
+    module = importlib.import_module("ammeter_framework.testing.test_framework")
     assert hasattr(module, "AmmeterTestFramework")
     record = framework.run_test("greenlee")
     assert record is not None and record["verdict"]["status"] in {"PASS", "FAIL"}

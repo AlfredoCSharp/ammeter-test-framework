@@ -1,5 +1,5 @@
 # Fault-injection profile. Keys not listed here come from the built-in defaults
-# (src/utils/config.py), which match config/config.yaml.
+# (ammeter_framework/utils/config.py), which match config/config.yaml.
 # Usage: python run_tests.py --config config/error_simulation.yaml run
 
 testing:

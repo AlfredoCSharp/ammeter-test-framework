@@ -14,7 +14,6 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Union
 
 import yaml
 
-
 logger = logging.getLogger(__name__)
 
 ENV_PREFIX = "AMMETER__"   # AMMETER__TESTING__REQUEST__HOST=10.0.0.5  ->  testing.request.host
@@ -272,7 +271,10 @@ def validate_config(config: Dict[str, Any]) -> None:
             0, exclusive=True, allow_none=True)
     if all(sampling[k] is not None for k in
            ("measurements_count", "total_duration_seconds", "sampling_frequency_hz")):
-        from src.testing.sampler import SamplingConfigError, SamplingPlan   # lazy: avoids a package cycle
+        from ammeter_framework.testing.sampler import (  # lazy: avoids a package cycle
+            SamplingConfigError,
+            SamplingPlan,
+        )
         try:
             SamplingPlan.resolve(sampling["measurements_count"], sampling["total_duration_seconds"],
                                  sampling["sampling_frequency_hz"])

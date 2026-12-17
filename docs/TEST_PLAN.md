@@ -12,7 +12,7 @@ Design background: [DESIGN.md](DESIGN.md).
 
 **In scope (the system under test, SUT)**
 
-- The framework in `src/` (client, sampler, analysis, result archive, config,
+- The framework in `ammeter_framework/` (client, sampler, analysis, result archive, config,
   fault injection, reporting) and the CLI `run_tests.py`.
 - The three provided emulators in `Ammeters/` (Greenlee, ENTES, CIRCUTOR),
   because the spec says to fix them if they are broken. They are tested as

@@ -2,8 +2,14 @@ import socket
 
 import pytest
 
-from src.testing.ammeter_client import (AmmeterClient, AmmeterConnectionError, AmmeterSpec,
-                                        AmmeterTimeoutError, InvalidResponseError, MeasurementError)
+from ammeter_framework.testing.ammeter_client import (
+    AmmeterClient,
+    AmmeterConnectionError,
+    AmmeterSpec,
+    AmmeterTimeoutError,
+    InvalidResponseError,
+    MeasurementError,
+)
 from tests.conftest import COMMANDS
 
 

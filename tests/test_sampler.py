@@ -1,7 +1,7 @@
 import pytest
 
-from src.testing.ammeter_client import AmmeterTimeoutError
-from src.testing.sampler import Sampler, SamplingConfigError, SamplingPlan
+from ammeter_framework.testing.ammeter_client import AmmeterTimeoutError
+from ammeter_framework.testing.sampler import Sampler, SamplingConfigError, SamplingPlan
 
 
 @pytest.mark.parametrize("kwargs, expected", [

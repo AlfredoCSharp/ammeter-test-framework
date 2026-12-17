@@ -8,10 +8,10 @@ import math
 
 import pytest
 
-from src.reporting import report
-from src.testing import analysis, results
-from src.testing.results import ResultStore
-from src.testing.sampler import Sample, Sampler, SamplingPlan, SamplingResult
+from ammeter_framework.reporting import report
+from ammeter_framework.testing import analysis, results
+from ammeter_framework.testing.results import ResultStore
+from ammeter_framework.testing.sampler import Sample, Sampler, SamplingPlan, SamplingResult
 
 pytestmark = pytest.mark.unit
 
@@ -172,7 +172,7 @@ def test_very_high_frequency_schedule_is_exact_with_fake_clock():
 
 
 def test_all_samples_failing_is_recorded_not_raised():
-    from src.testing.ammeter_client import InvalidResponseError
+    from ammeter_framework.testing.ammeter_client import InvalidResponseError
 
     def broken():
         raise InvalidResponseError("empty")
@@ -335,7 +335,7 @@ def test_verdict_follows_the_configured_acceptance_criteria(framework):
 
 # ------------------------------------------------------- config / logger edges
 def test_config_file_must_be_a_mapping(tmp_path):
-    from src.utils.config import ConfigError, load_config
+    from ammeter_framework.utils.config import ConfigError, load_config
     bad = tmp_path / "list.yaml"
     bad.write_text("- just\n- a list\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="must be a mapping"):
@@ -343,14 +343,15 @@ def test_config_file_must_be_a_mapping(tmp_path):
 
 
 def test_config_without_any_ammeter_is_rejected():
-    from src.utils.config import ConfigError, load_config
+    from ammeter_framework.utils.config import ConfigError, load_config
     with pytest.raises(ConfigError, match="at least one ammeter"):
         load_config(None, {"ammeters": None})
 
 
 def test_logger_writes_every_level_to_the_file(tmp_path):
     from pathlib import Path
-    from src.utils.logger import TestLogger
+
+    from ammeter_framework.utils.logger import TestLogger
     log = TestLogger("levels", log_dir=str(tmp_path))
     log.debug("d-msg")
     log.info("i-msg")

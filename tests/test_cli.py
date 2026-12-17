@@ -11,7 +11,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 import yaml
@@ -240,7 +239,7 @@ def test_original_main_py_returns_data_from_all_three_ammeters():
     main.py uses the fixed ports 5000-5002 on purpose (as the README documents), so the test
     is skipped if something already listens there, for example a demo you started by hand.
     """
-    from src.testing.emulators import port_is_listening
+    from ammeter_framework.testing.emulators import port_is_listening
     busy = [p for p in (5000, 5001, 5002) if port_is_listening("localhost", p)]
     if busy:
         pytest.skip(f"ports {busy} are in use")

@@ -1,5 +1,5 @@
 # Ammeter test framework configuration.
-# Any key left out falls back to the defaults in src/utils/config.py.
+# Any key left out falls back to the defaults in ammeter_framework/utils/config.py.
 
 testing:
   sampling:

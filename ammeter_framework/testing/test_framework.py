@@ -15,14 +15,14 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from src.reporting import plots, report
-from src.simulation.faults import FaultInjector, FaultProfile
-from src.testing import analysis
-from src.testing.ammeter_client import AmmeterClient, AmmeterSpec
-from src.testing.emulators import EmulatorManager, port_is_listening
-from src.testing.results import ResultStore, environment_metadata, new_run_id
-from src.testing.sampler import Sampler, SamplingPlan
-from src.utils.config import ConfigError, load_config
+from ammeter_framework.reporting import plots, report
+from ammeter_framework.simulation.faults import FaultInjector, FaultProfile
+from ammeter_framework.testing import analysis
+from ammeter_framework.testing.ammeter_client import AmmeterClient, AmmeterSpec
+from ammeter_framework.testing.emulators import EmulatorManager, port_is_listening
+from ammeter_framework.testing.results import ResultStore, environment_metadata, new_run_id
+from ammeter_framework.testing.sampler import Sampler, SamplingPlan
+from ammeter_framework.utils.config import ConfigError, load_config
 
 logger = logging.getLogger(__name__)
 

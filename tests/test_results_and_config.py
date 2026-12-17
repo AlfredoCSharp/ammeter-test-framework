@@ -1,7 +1,7 @@
 import pytest
 
-from src.testing.results import ResultStore, new_run_id
-from src.utils.config import DEFAULT_CONFIG, ConfigError, deep_merge, load_config
+from ammeter_framework.testing.results import ResultStore, new_run_id
+from ammeter_framework.utils.config import DEFAULT_CONFIG, ConfigError, deep_merge, load_config
 
 pytestmark = pytest.mark.unit
 
@@ -176,7 +176,7 @@ def test_consistent_three_way_sampling_is_accepted():
 
 
 def test_all_shipped_plot_types_are_known_to_the_validator():
-    from src.utils.config import KNOWN_PLOT_TYPES
+    from ammeter_framework.utils.config import KNOWN_PLOT_TYPES
     assert set(DEFAULT_CONFIG["analysis"]["visualization"]["plot_types"]) == set(KNOWN_PLOT_TYPES)
     for t in KNOWN_PLOT_TYPES:
         load_config(None, {"analysis": {"visualization": {"plot_types": [t]}}})
@@ -189,7 +189,7 @@ def test_shipped_configs_are_valid():
 
 
 # ------------------------------------------------ environment variables and --set
-from src.utils.config import env_overrides, parse_value, set_overrides   # noqa: E402
+from ammeter_framework.utils.config import env_overrides, parse_value, set_overrides  # noqa: E402
 
 
 @pytest.mark.parametrize("text, expected", [
