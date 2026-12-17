@@ -6,6 +6,7 @@ what differs from the defaults. Validation errors raise ConfigError with a
 message that names the offending key.
 """
 import copy
+import difflib
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -15,6 +16,9 @@ import yaml
 class ConfigError(ValueError):
     """Raised when the configuration is missing, malformed or inconsistent."""
 
+
+KNOWN_PLOT_TYPES = ("time_series", "histogram", "timing", "comparison", "dashboard")
+AMMETER_KEYS = ("port", "command", "expected_range_a", "host")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "testing": {
@@ -60,7 +64,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "visualization": {
             "enabled": True,
-            "plot_types": ["time_series", "histogram", "timing", "comparison", "dashboard"],
+            "plot_types": list(KNOWN_PLOT_TYPES),
         },
     },
     "result_management": {
@@ -116,42 +120,156 @@ def load_config(config_path: Optional[Union[str, Path]] = None,
     return config
 
 
-def _positive(value: Any, key: str, allow_none: bool = True) -> None:
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _number(value: Any, key: str, minimum: Optional[float] = None, exclusive: bool = False,
+            maximum: Optional[float] = None, allow_none: bool = False) -> None:
+    """A finite number, optionally bounded; bool, strings and NaN/inf are rejected."""
     if value is None and allow_none:
         return
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        raise ConfigError(f"'{key}' must be a positive number, got {value!r}")
+    ok = _is_number(value) and value == value and abs(value) != float("inf")
+    if ok and minimum is not None:
+        ok = value > minimum if exclusive else value >= minimum
+    if ok and maximum is not None:
+        ok = value <= maximum
+    if not ok:
+        if minimum is not None and exclusive and maximum is None:
+            need = "a positive number" if minimum == 0 else f"a number > {minimum}"
+        elif minimum is not None and maximum is not None:
+            need = f"a number in [{minimum}, {maximum}]"
+        elif minimum is not None:
+            need = "a non-negative number" if minimum == 0 else f"a number >= {minimum}"
+        else:
+            need = "a number"
+        raise ConfigError(f"'{key}' must be {need}, got {value!r}")
+
+
+def _integer(value: Any, key: str, minimum: int, allow_none: bool = False) -> None:
+    if value is None and allow_none:
+        return
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        need = "a positive integer" if minimum == 1 else f"an integer >= {minimum}"
+        raise ConfigError(f"'{key}' must be {need}, got {value!r}")
+
+
+def _boolean(value: Any, key: str) -> None:
+    if not isinstance(value, bool):
+        raise ConfigError(f"'{key}' must be true or false (unquoted), got {value!r}")
+
+
+def _text(value: Any, key: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"'{key}' must be a non-empty string, got {value!r}")
 
 
 def _probability(value: Any, key: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= value <= 1.0:
+    if not _is_number(value) or not 0.0 <= value <= 1.0:
         raise ConfigError(f"'{key}' must be a probability in [0, 1], got {value!r}")
 
 
+def _check_keys(actual: Any, allowed: Any, path: str) -> None:
+    """Reject non-mapping sections and unknown keys (typos), suggesting the closest valid key."""
+    if not isinstance(actual, dict):
+        raise ConfigError(f"'{path}' must be a mapping, got {actual!r}")
+    for key in actual:
+        if key not in allowed:
+            hint = difflib.get_close_matches(str(key), [str(a) for a in allowed], n=1)
+            where = f"{path}.{key}" if path else str(key)
+            raise ConfigError(f"unknown config key '{where}'" +
+                              (f" - did you mean '{hint[0]}'?" if hint else
+                               f" (valid keys here: {', '.join(map(str, allowed))})"))
+
+
+def _check_structure(actual: Dict[str, Any], defaults: Dict[str, Any], path: str = "") -> None:
+    """Walk the config against DEFAULT_CONFIG; 'ammeters' is free-form and checked separately."""
+    _check_keys(actual, defaults, path)
+    for key, default in defaults.items():
+        if isinstance(default, dict) and key != "ammeters":
+            _check_structure(actual[key], default, f"{path}.{key}" if path else key)
+
+
 def validate_config(config: Dict[str, Any]) -> None:
+    _check_structure(config, DEFAULT_CONFIG)
+
     sampling = config["testing"]["sampling"]
-    _positive(sampling.get("measurements_count"), "testing.sampling.measurements_count")
-    _positive(sampling.get("total_duration_seconds"), "testing.sampling.total_duration_seconds")
-    _positive(sampling.get("sampling_frequency_hz"), "testing.sampling.sampling_frequency_hz")
+    _integer(sampling["measurements_count"], "testing.sampling.measurements_count", 1, allow_none=True)
+    _number(sampling["total_duration_seconds"], "testing.sampling.total_duration_seconds",
+            0, exclusive=True, allow_none=True)
+    _number(sampling["sampling_frequency_hz"], "testing.sampling.sampling_frequency_hz",
+            0, exclusive=True, allow_none=True)
+    if all(sampling[k] is not None for k in
+           ("measurements_count", "total_duration_seconds", "sampling_frequency_hz")):
+        from src.testing.sampler import SamplingConfigError, SamplingPlan   # lazy: avoids a package cycle
+        try:
+            SamplingPlan.resolve(sampling["measurements_count"], sampling["total_duration_seconds"],
+                                 sampling["sampling_frequency_hz"])
+        except SamplingConfigError as exc:
+            raise ConfigError(f"testing.sampling: {exc}") from exc
 
     request = config["testing"]["request"]
-    _positive(request["timeout_seconds"], "testing.request.timeout_seconds", allow_none=False)
-    if not isinstance(request["retries"], int) or request["retries"] < 0:
-        raise ConfigError("'testing.request.retries' must be a non-negative integer")
+    _text(request["host"], "testing.request.host")
+    _number(request["timeout_seconds"], "testing.request.timeout_seconds", 0, exclusive=True)
+    _integer(request["retries"], "testing.request.retries", 0)
+    _number(request["retry_delay_seconds"], "testing.request.retry_delay_seconds", 0)
 
-    ammeters = config.get("ammeters") or {}
-    if not ammeters:
+    emulators = config["emulators"]
+    _boolean(emulators["autostart"], "emulators.autostart")
+    _number(emulators["startup_timeout_seconds"], "emulators.startup_timeout_seconds", 0, exclusive=True)
+
+    _validate_ammeters(config["ammeters"], request["host"])
+
+    an = config["analysis"]
+    _number(an["outlier_z_threshold"], "analysis.outlier_z_threshold", 0, exclusive=True)
+    _number(an["reference_current_a"], "analysis.reference_current_a", 0, exclusive=True, allow_none=True)
+    _probability(an["acceptance"]["min_success_rate"], "analysis.acceptance.min_success_rate")
+    _integer(an["acceptance"]["max_out_of_range"], "analysis.acceptance.max_out_of_range", 0)
+    viz = an["visualization"]
+    _boolean(viz["enabled"], "analysis.visualization.enabled")
+    types = viz["plot_types"]
+    if not isinstance(types, (list, tuple)):
+        raise ConfigError(f"'analysis.visualization.plot_types' must be a list, got {types!r}")
+    for t in types:
+        if t not in KNOWN_PLOT_TYPES:
+            raise ConfigError(f"unknown plot type {t!r} in 'analysis.visualization.plot_types' "
+                              f"(valid: {', '.join(KNOWN_PLOT_TYPES)})")
+
+    rm = config["result_management"]
+    _text(rm["results_dir"], "result_management.results_dir")
+    _boolean(rm["save_raw_samples"], "result_management.save_raw_samples")
+
+    faults = config["error_simulation"]
+    _boolean(faults["enabled"], "error_simulation.enabled")
+    _integer(faults["seed"], "error_simulation.seed", -2 ** 63, allow_none=True)
+    for key in ("drop_probability", "corrupt_probability", "delay_probability", "spike_probability"):
+        _probability(faults[key], f"error_simulation.{key}")
+    _number(faults["delay_seconds"], "error_simulation.delay_seconds", 0)
+    _number(faults["spike_factor"], "error_simulation.spike_factor", 0, exclusive=True)
+
+
+def _validate_ammeters(ammeters: Any, default_host: str) -> None:
+    if not isinstance(ammeters, dict) or not ammeters:
         raise ConfigError("'ammeters' must define at least one ammeter")
+    seen: Dict[tuple, str] = {}
     for name, spec in ammeters.items():
         if not isinstance(spec, dict) or "port" not in spec or "command" not in spec:
             raise ConfigError(f"ammeter '{name}' needs 'port' and 'command'")
+        _check_keys(spec, AMMETER_KEYS, f"ammeters.{name}")
         port = spec["port"]
-        if not isinstance(port, int) or not 0 <= port <= 65535:
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
             raise ConfigError(f"ammeter '{name}': invalid port {port!r}")
+        _text(spec["command"], f"ammeters.{name}.command")
+        if "host" in spec:
+            _text(spec["host"], f"ammeters.{name}.host")
+        if port:   # port 0 = "pick a free port" (used by the tests), so it can repeat
+            endpoint = (spec.get("host", default_host), port)
+            if endpoint in seen:
+                raise ConfigError(f"ammeters '{seen[endpoint]}' and '{name}' use the same port {port}")
+            seen[endpoint] = name
         rng = spec.get("expected_range_a")
-        if rng is not None and (len(rng) != 2 or rng[0] >= rng[1]):
-            raise ConfigError(f"ammeter '{name}': expected_range_a must be [low, high] with low < high")
-
-    faults = config["error_simulation"]
-    for key in ("drop_probability", "corrupt_probability", "delay_probability", "spike_probability"):
-        _probability(faults[key], f"error_simulation.{key}")
+        if rng is not None:
+            if (not isinstance(rng, (list, tuple)) or len(rng) != 2
+                    or not all(_is_number(x) for x in rng) or rng[0] >= rng[1]):
+                raise ConfigError(f"ammeter '{name}': expected_range_a must be [low, high] "
+                                  f"numbers with low < high, got {rng!r}")
