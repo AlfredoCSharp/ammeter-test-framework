@@ -206,7 +206,7 @@ exit code follows the verdict, so the framework can gate a CI pipeline.
 
 | Layer | Strategy |
 |---|---|
-| Config | Validated strictly at start-up: unknown keys (typos, with a "did you mean" hint), wrong types (a quoted `"false"` is not a boolean), out-of-range numbers, unknown plot types, duplicate ammeter ports and inconsistent count/duration/frequency are all rejected. `ConfigError` names the bad key and the CLI exits with code 2. Nothing runs on an invalid config. |
+| Config | Validated strictly at start-up: unknown keys (typos, with a "did you mean" hint), wrong types (a quoted `"false"` is not a boolean), out-of-range numbers, unknown plot types, duplicate ammeter ports and inconsistent count/duration/frequency are all rejected. `ConfigError` names the bad key and the CLI exits with code 2. Nothing runs on an invalid config. Values can also come from `AMMETER__SECTION__KEY` environment variables and repeatable `--set key=value` options (precedence: defaults < file < env < `--set`); they are merged before validation, so they get exactly the same checks as the file. |
 | Emulators | Port already in use, start-up timeout and unknown names → `EmulatorStartupError` with a clear message. One bad client never stops a server. |
 | Requests | Timeout on every request, typed errors, retries. |
 | Sampling | A failed sample is recorded and sampling continues. One bad reading never aborts a run. |

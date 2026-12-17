@@ -34,7 +34,7 @@ The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md
 | Clear, informative reporting | `report.md` per run and per session, console summaries | `test_edge_cases.py`, `test_framework.py` |
 | Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
 | Bonus: error simulation | `src/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
-| Bonus: configuration-driven | `config/config.yaml`, strictly validated at start-up (typos, types, ranges, duplicate ports) | `test_results_and_config.py` |
+| Bonus: configuration-driven | `config/config.yaml`, strictly validated at start-up (typos, types, ranges, duplicate ports); overridable by `AMMETER__*` env vars and `--set` | `test_results_and_config.py` |
 | Fix errors in the provided code and explain | [DESIGN.md §1](docs/DESIGN.md): 12 fixes plus bugs found while testing | `test_regression.py` (one test per fix); `test_hang_guard.py` (a deliberately hanging test is killed fast, with the stuck stack in the output) |
 | Minimal dependencies, cross-platform | Standard library + `pyyaml`; CI on Windows, Ubuntu, macOS | GitHub Actions workflow |
 | README, sample results, design notes | This file, [sample_results/](sample_results/), [docs/DESIGN.md](docs/DESIGN.md) | - |
@@ -75,7 +75,7 @@ pip install -r requirements.txt
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 267 automated tests, about 60 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 299 automated tests, about 70 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -105,6 +105,7 @@ python run_tests.py run -n 100 -f 20              # 100 measurements at 20 Hz
 python run_tests.py run -d 5 -f 10                # 5 seconds at 10 Hz (= 50 measurements)
 python run_tests.py run -n 30 -d 3                # 30 measurements over 3 s (= 10 Hz)
 python run_tests.py run -t nightly --no-plots     # tag the runs, skip plots
+python run_tests.py run --set testing.request.timeout_seconds=0.5 --set analysis.acceptance.min_success_rate=0.9
 
 python run_tests.py --config config/error_simulation.yaml run   # with fault injection
 
@@ -152,6 +153,27 @@ a message that names the key.
 | `analysis` | outlier z-threshold, optional `reference_current_a` (enables accuracy metrics), `acceptance` criteria, `visualization` |
 | `result_management` | results folder, whether to store raw samples |
 | `error_simulation` | fault-injection probabilities and seed |
+
+### Overriding values without editing the file
+
+Precedence, lowest to highest: **built-in defaults < YAML file < `AMMETER__*` environment variables < `--set`**
+(the sampling flags `-n`, `-d`, `-f` apply per run on top of all of these).
+
+```sh
+# --set section.key=value (repeatable; value is parsed as YAML: 5, 0.5, true, null, [1, 9])
+python run_tests.py run --set testing.request.timeout_seconds=0.5 --set analysis.visualization.enabled=false
+python run_tests.py run --set "ammeters.entes.expected_range_a=[10, 150]"
+
+# environment: AMMETER__ + the key path with "__" between levels (names are case-insensitive)
+AMMETER__RESULT_MANAGEMENT__RESULTS_DIR=/data/ci-run-42 python run_tests.py run        # bash
+$env:AMMETER__TESTING__REQUEST__HOST = "10.0.0.5"; python run_tests.py run             # PowerShell
+```
+
+`--set` works on `run`, `list`, `show` and `compare` (so `list --set result_management.results_dir=...`
+reads another archive). Overrides go through the same strict validation as the file: a typo such as
+`--set analysis.acceptance.min_success_rat=1` is rejected with a "did you mean" hint, and a bad
+environment value names the variable. Exit code 2 in both cases. (`AMMETER_TEST_TIMEOUT`, the test
+hang limit, is unrelated: it has a single underscore.)
 
 ---
 

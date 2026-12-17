@@ -5,6 +5,8 @@ Command-line entry point.
     python run_tests.py run -a greenlee -n 100 -f 20 # one ammeter, 100 samples @ 20 Hz
     python run_tests.py run -d 5 -f 10               # 5 s at 10 Hz (= 50 samples)
     python run_tests.py --config config/error_simulation.yaml run
+    python run_tests.py run --set testing.request.timeout_seconds=0.5 --set analysis.acceptance.min_success_rate=0.9
+    AMMETER__TESTING__REQUEST__HOST=10.0.0.5 python run_tests.py run   # environment override
     python run_tests.py list [-a entes]              # archived runs, newest first
     python run_tests.py show <run_id>                # one run's report
     python run_tests.py compare <run_id> <run_id>... # historical runs side by side
@@ -19,16 +21,20 @@ from src.testing.emulators import EmulatorStartupError
 from src.testing.results import ResultStore
 from src.testing.sampler import SamplingConfigError
 from src.testing.test_framework import AmmeterTestFramework
-from src.utils.config import ConfigError, load_config
+from src.utils.config import ConfigError, deep_merge, load_config, set_overrides
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Ammeter test framework")
     p.add_argument("--config", default="config/config.yaml", help="YAML config file")
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-s", "--set", dest="overrides", action="append", metavar="KEY=VALUE", default=[],
+                        help="override any config value, e.g. --set testing.request.timeout_seconds=0.5 "
+                             "(repeatable; beats the file and AMMETER__* environment variables)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    run = sub.add_parser("run", help="run tests")
+    run = sub.add_parser("run", help="run tests", parents=[common])
     run.add_argument("-a", "--ammeter", action="append",
                      help="ammeter to test (repeatable); default: all configured")
     run.add_argument("-n", "--count", type=int, help="number of measurements")
@@ -37,21 +43,23 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("-t", "--tag", action="append", default=[], help="tag the run(s)")
     run.add_argument("--no-plots", action="store_true")
 
-    ls = sub.add_parser("list", help="list archived runs")
+    ls = sub.add_parser("list", help="list archived runs", parents=[common])
     ls.add_argument("-a", "--ammeter")
     ls.add_argument("--tag")
     ls.add_argument("--limit", type=int, default=20)
 
-    show = sub.add_parser("show", help="show one archived run")
+    show = sub.add_parser("show", help="show one archived run", parents=[common])
     show.add_argument("run_id")
 
-    cmp_ = sub.add_parser("compare", help="compare archived runs")
+    cmp_ = sub.add_parser("compare", help="compare archived runs", parents=[common])
     cmp_.add_argument("run_ids", nargs="+")
     return p
 
 
 def cmd_run(args) -> int:
-    overrides = {"analysis": {"visualization": {"enabled": False}}} if args.no_plots else None
+    overrides = set_overrides(args.overrides)
+    if args.no_plots:
+        overrides = deep_merge(overrides, {"analysis": {"visualization": {"enabled": False}}})
     sampling = dict(measurements_count=args.count, total_duration_seconds=args.duration,
                     sampling_frequency_hz=args.frequency)
     with AmmeterTestFramework(args.config, overrides) as fw:
@@ -80,7 +88,7 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "run":
             return cmd_run(args)
-        store = ResultStore(load_config(args.config)["result_management"]["results_dir"])
+        store = ResultStore(load_config(args.config, set_overrides(args.overrides))["result_management"]["results_dir"])
         if args.cmd == "list":
             print(report.table(store.list_runs(args.ammeter, args.tag, args.limit)))
         elif args.cmd == "show":

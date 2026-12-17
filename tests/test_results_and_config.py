@@ -186,3 +186,77 @@ def test_shipped_configs_are_valid():
     from pathlib import Path
     for f in Path(__file__).resolve().parent.parent.joinpath("config").glob("*.yaml"):
         load_config(f)
+
+
+# ------------------------------------------------ environment variables and --set
+from src.utils.config import env_overrides, parse_value, set_overrides   # noqa: E402
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("5", 5), ("0.5", 0.5), ("true", True), ("false", False), ("null", None), ("[1, 2.5]", [1, 2.5]),
+    ("localhost", "localhost"), ("C:/data/results", "C:/data/results"), ("", ""), ("[unclosed", "[unclosed"),
+])
+def test_parse_value(text, expected):
+    assert parse_value(text) == expected
+
+
+def test_set_overrides_nest_and_later_wins():
+    assert set_overrides(["testing.request.retries=5", "testing.request.host=h", "testing.request.retries=7"]) == \
+        {"testing": {"request": {"retries": 7, "host": "h"}}}
+    assert set_overrides(None) == {} and set_overrides([]) == {}
+
+
+def test_set_value_may_contain_equals_sign():
+    assert set_overrides(["ammeters.x.command=A=B"]) == {"ammeters": {"x": {"command": "A=B"}}}
+
+
+@pytest.mark.parametrize("item", ["oops", "=5", ".x=1", "a..b=1", "novalue"])
+def test_set_overrides_reject_malformed(item):
+    with pytest.raises(ConfigError, match="section.key=value"):
+        set_overrides([item])
+
+
+def test_set_overrides_reject_value_and_section_clash():
+    with pytest.raises(ConfigError, match="both as a value and as a section"):
+        set_overrides(["testing=1", "testing.request.retries=2"])
+    with pytest.raises(ConfigError, match="both as a value and as a section"):
+        set_overrides(["testing.request.retries=2", "testing=1"])
+
+
+def test_env_overrides_parse_nest_and_ignore_other_variables():
+    env = {"AMMETER__TESTING__REQUEST__RETRIES": "4", "ammeter__analysis__outlier_z_threshold": "2.5",
+           "AMMETER__AMMETERS__ENTES__EXPECTED_RANGE_A": "[1, 9]",
+           "AMMETER_TEST_TIMEOUT": "10", "PATH": "x", "AMMETER": "y"}
+    assert env_overrides(env) == {"testing": {"request": {"retries": 4}},
+                                  "analysis": {"outlier_z_threshold": 2.5},
+                                  "ammeters": {"entes": {"expected_range_a": [1, 9]}}}
+
+
+def test_env_override_rejects_empty_segment():
+    with pytest.raises(ConfigError, match="expected AMMETER__SECTION__KEY"):
+        env_overrides({"AMMETER__TESTING____RETRIES": "1"})
+
+
+def test_precedence_defaults_file_env_overrides(tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text("testing:\n  request:\n    retries: 1\n    timeout_seconds: 1.5\n    retry_delay_seconds: 0.5\n",
+                 encoding="utf-8")
+    env = {"AMMETER__TESTING__REQUEST__RETRIES": "3", "AMMETER__TESTING__REQUEST__TIMEOUT_SECONDS": "2.5"}
+    cfg = load_config(f, {"testing": {"request": {"timeout_seconds": 9.0}}}, environ=env)
+    req = cfg["testing"]["request"]
+    assert req["retries"] == 3                      # env beats file
+    assert req["timeout_seconds"] == 9.0            # overrides (--set) beat env
+    assert req["retry_delay_seconds"] == 0.5        # file beats defaults
+    assert req["host"] == "localhost"               # default untouched
+
+
+def test_env_overrides_are_validated_and_named_in_the_error():
+    with pytest.raises(ConfigError, match="retries.*AMMETER__TESTING__REQUEST__RETRIES"):
+        load_config(None, environ={"AMMETER__TESTING__REQUEST__RETRIES": "-2"})
+
+
+def test_load_config_reads_the_real_environment_by_default(monkeypatch):
+    monkeypatch.setenv("AMMETER__TESTING__REQUEST__RETRIES", "6")
+    assert load_config(None)["testing"]["request"]["retries"] == 6
+    monkeypatch.delenv("AMMETER__TESTING__REQUEST__RETRIES")
+    assert load_config(None)["testing"]["request"]["retries"] == 2

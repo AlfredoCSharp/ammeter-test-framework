@@ -31,13 +31,13 @@ def write_config(tmp_path, name="cfg.yaml", plots=False, **extra):
     return path
 
 
-def cli(*args, config=None):
+def cli(*args, config=None, env=None):
     """Run `python run_tests.py [--config X] args...` and return the finished process."""
     cmd = [sys.executable, str(ROOT / "run_tests.py")]
     if config is not None:
         cmd += ["--config", str(config)]
     cmd += [str(a) for a in args]
-    env = dict(os.environ, PYTHONUTF8="1", MPLBACKEND="Agg")
+    env = dict(os.environ, PYTHONUTF8="1", MPLBACKEND="Agg", **(env or {}))
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                           env=env, timeout=TIMEOUT_S)
 
@@ -251,3 +251,58 @@ def test_original_main_py_returns_data_from_all_three_ammeters():
     for port in (5000, 5001, 5002):
         assert f"Received current measurement from port {port}:" in proc.stdout
     assert "No data received" not in proc.stdout and "Invalid response" not in proc.stdout
+
+
+# ------------------------------------------------ --set and AMMETER__* overrides
+def test_set_overrides_beat_the_config_file(tmp_path):
+    config = write_config(tmp_path)
+    other = tmp_path / "elsewhere"
+    proc = cli("run", "-a", "greenlee", "-n", 4, "-f", 100, "--set", f"result_management.results_dir={other.as_posix()}",
+               config=config)
+    assert proc.returncode == 0, proc.stderr
+    assert list((other / "runs").glob("*/result.json"))
+    assert not result_files(tmp_path)               # nothing went to the file's results_dir
+
+
+def test_set_changes_the_verdict_threshold(tmp_path):
+    """An impossible expected range makes every reading out of range (FAIL); relaxing max_out_of_range gives PASS."""
+    config = write_config(tmp_path)
+    strict = cli("run", "-a", "greenlee", "-n", 4, "-f", 100, "--set", "ammeters.greenlee.expected_range_a=[1000, 2000]",
+                 config=config)
+    assert strict.returncode == 1
+    relaxed = cli("run", "-a", "greenlee", "-n", 4, "-f", 100, "--set", "ammeters.greenlee.expected_range_a=[1000, 2000]",
+                  "--set", "analysis.acceptance.max_out_of_range=99", config=config)
+    assert relaxed.returncode == 0
+
+
+def test_environment_variable_override_and_set_beats_it(tmp_path):
+    config = write_config(tmp_path)
+    env_dir = tmp_path / "from_env"
+    cli_dir = tmp_path / "from_set"
+    env = {"AMMETER__RESULT_MANAGEMENT__RESULTS_DIR": str(env_dir)}
+    assert cli("run", "-a", "entes", "-n", 4, "-f", 100, config=config, env=env).returncode == 0
+    assert list((env_dir / "runs").glob("*/result.json"))
+    assert cli("run", "-a", "entes", "-n", 4, "-f", 100, "--set", f"result_management.results_dir={cli_dir.as_posix()}",
+               config=config, env=env).returncode == 0
+    assert list((cli_dir / "runs").glob("*/result.json"))
+    assert len(list((env_dir / "runs").glob("*/result.json"))) == 1   # --set won the second time
+
+
+def test_list_honours_set(tmp_path):
+    config = write_config(tmp_path)
+    cli("run", "-a", "entes", "-n", 4, "-f", 100, config=config)
+    other = tmp_path / "empty_dir"
+    listing = cli("list", "--set", f"result_management.results_dir={other.as_posix()}", config=config)
+    assert listing.returncode == 0 and "entes" not in listing.stdout
+
+
+@pytest.mark.parametrize("args, env, msg", [
+    (["--set", "oops"], {}, "section.key=value"),
+    (["--set", "analysis.acceptance.min_success_rat=1"], {}, "did you mean 'min_success_rate'"),
+    (["--set", "testing.request.retries=-1"], {}, "retries"),
+    ([], {"AMMETER__TESTING__SAMPLING__MEASUREMENTS_COUNT": "x"}, "AMMETER__TESTING__SAMPLING__MEASUREMENTS_COUNT"),
+    ([], {"AMMETER__TESTING__NOPE": "1"}, "unknown config key 'testing.nope'"),
+], ids=["no-equals", "typo", "bad-value", "bad-env-value", "bad-env-key"])
+def test_bad_overrides_exit_2(tmp_path, args, env, msg):
+    proc = cli("run", "-a", "entes", "-n", 4, "-f", 100, *args, config=write_config(tmp_path), env=env)
+    assert proc.returncode == 2 and msg in proc.stderr

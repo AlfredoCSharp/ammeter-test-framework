@@ -7,10 +7,17 @@ message that names the offending key.
 """
 import copy
 import difflib
+import logging
+import os
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Iterable, Mapping, Optional, Union
 
 import yaml
+
+
+logger = logging.getLogger(__name__)
+
+ENV_PREFIX = "AMMETER__"   # AMMETER__TESTING__REQUEST__HOST=10.0.0.5  ->  testing.request.host
 
 
 class ConfigError(ValueError):
@@ -95,11 +102,66 @@ def deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dict
     return result
 
 
-def load_config(config_path: Optional[Union[str, Path]] = None,
-                overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def parse_value(text: str) -> Any:
+    """'5' -> 5, 'true' -> True, '[1, 2]' -> [1, 2], 'null' -> None, anything else stays a string."""
+    if not text.strip():
+        return ""
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        return text
+
+
+def _set_path(target: Dict[str, Any], path: list, value: Any, source: str) -> None:
+    node = target
+    for i, part in enumerate(path[:-1]):
+        child = node.setdefault(part, {})
+        if not isinstance(child, dict):
+            raise ConfigError(f"{source}: '{'.'.join(path[:i + 1])}' is set both as a value and as a section")
+        node = child
+    if isinstance(node.get(path[-1]), dict):
+        raise ConfigError(f"{source}: '{'.'.join(path)}' is set both as a value and as a section")
+    node[path[-1]] = value
+
+
+def set_overrides(items: Optional[Iterable[str]]) -> Dict[str, Any]:
+    """Parse repeated `--set section.key=value` options into a nested dict (later ones win)."""
+    result: Dict[str, Any] = {}
+    for item in items or []:
+        key, sep, text = item.partition("=")
+        path = [p.strip() for p in key.split(".")]
+        if not sep or not all(path):
+            raise ConfigError(f"--set expects section.key=value, got {item!r}")
+        _set_path(result, path, parse_value(text), f"--set {item!r}")
+    return result
+
+
+def env_overrides(environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """
-    Load the YAML config (if given), merge it over the defaults, apply
-    `overrides`, validate and return it.
+    Overrides from AMMETER__SECTION__KEY=value environment variables ("__" nests,
+    names are case-insensitive). Example: AMMETER__TESTING__REQUEST__HOST=10.0.0.5.
+    """
+    environ = os.environ if environ is None else environ
+    result: Dict[str, Any] = {}
+    for name in sorted(environ):
+        if not name.upper().startswith(ENV_PREFIX):
+            continue
+        path = name[len(ENV_PREFIX):].lower().split("__")
+        if not all(path):
+            raise ConfigError(f"environment variable {name!r}: expected {ENV_PREFIX}SECTION__KEY")
+        _set_path(result, path, parse_value(environ[name]), f"environment variable {name}")
+        logger.info("config override from environment: %s = %r", ".".join(path), environ[name])
+    return result
+
+
+def load_config(config_path: Optional[Union[str, Path]] = None,
+                overrides: Optional[Dict[str, Any]] = None,
+                environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """
+    Load the YAML config (if given) and merge it over the defaults; then apply
+    AMMETER__* environment variables, then `overrides` (e.g. from --set);
+    validate and return it. Precedence, lowest to highest:
+    defaults < YAML file < environment < overrides.
     """
     user_config: Dict[str, Any] = {}
     if config_path is not None:
@@ -114,9 +176,17 @@ def load_config(config_path: Optional[Union[str, Path]] = None,
         if not isinstance(user_config, dict):
             raise ConfigError(f"Top level of {path} must be a mapping")
 
+    env = env_overrides(environ)
     config = deep_merge(DEFAULT_CONFIG, user_config)
+    config = deep_merge(config, env)
     config = deep_merge(config, overrides)
-    validate_config(config)
+    try:
+        validate_config(config)
+    except ConfigError as exc:
+        if env:
+            raise ConfigError(f"{exc} (environment overrides in effect: "
+                              f"{', '.join(n for n in sorted(os.environ if environ is None else environ) if n.upper().startswith(ENV_PREFIX))})") from exc
+        raise
     return config
 
 
