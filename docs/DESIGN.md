@@ -81,6 +81,20 @@ provided `Ammeters` package keeps its original name and file names so the
 fixes in section 1 stay easy to compare with the original code. Ruff
 (bug-finding rules) and mypy check the code in a separate CI job.
 
+**pytest plugin.** `ammeter_framework/pytest_plugin.py` exposes the framework as
+fixtures, so a test suite can use it without the command line. The framework
+is session-scoped (emulators start once), while `ammeter_run` and
+`ammeter_client` are factories, so one test can drive several meters. The
+config is loaded in `pytest_configure`, which turns a bad config file into a
+usage error before any test runs and lets `ammeter_name` parametrize over the
+configured meters at collection time. Runs are archived in a pytest temporary
+folder unless `--ammeter-results-dir` is given, so tests leave nothing behind.
+The entry point carries the module's own name, so loading it from the root
+`conftest.py` and through the entry point is one plugin to pytest, never two.
+It is loaded from `conftest.py` rather than with `-p`, and it imports the
+framework lazily, because pytest-cov only measures code imported after it
+starts.
+
 ### Unified measurement API
 
 Vendor differences (port, command, expected range) live **only in

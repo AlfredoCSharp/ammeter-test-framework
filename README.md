@@ -32,6 +32,7 @@ The full requirement-to-test mapping is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md
 | **5. Accuracy** (bonus): compare types, relative accuracy, most reliable | `analysis.compare()`: reliability score, Welch t, Cohen's d, accuracy vs a reference | `test_analysis.py`, `test_edge_cases.py` |
 | Comprehensive error handling | Typed errors, retries, timeouts, config validation, exit codes 0/1/2 ([DESIGN.md §4](docs/DESIGN.md)) | `test_client.py`, `test_cli.py`, `test_edge_cases*.py` |
 | Clear, informative reporting | `report.md` per run and per session, console summaries | `test_edge_cases.py`, `test_framework.py` |
+| Bonus: pytest integration | `ammeter_framework/pytest_plugin.py`: fixtures and a `pytest11` entry point ([pytest fixtures](#pytest-fixtures)) | `test_pytest_plugin.py` |
 | Extensibility | A fourth ammeter = one class + one registry line + one config block ([below](#adding-a-fourth-ammeter)) | `test_fourth_ammeter_needs_one_class_one_registration_and_one_config_block` |
 | Bonus: error simulation | `ammeter_framework/simulation/faults.py` (drop, corrupt, delay, spike; seeded) | `test_faults.py` |
 | Bonus: configuration-driven | `config/config.yaml`, strictly validated at start-up (typos, types, ranges, duplicate ports); overridable by `AMMETER__*` env vars and `--set` | `test_results_and_config.py` |
@@ -75,7 +76,7 @@ pip install -r requirements.txt   # or, as an installable package: pip install -
 
 python main.py                 # the original demo, fixed: one reading from each ammeter
 python run_tests.py run        # full test session: all ammeters + comparison
-python -m pytest               # 309 automated tests, about 70 s (about 15 s with `-m "not slow"`)
+python -m pytest               # 325 automated tests, about 70 s (about 15 s with `-m "not slow"`)
 ```
 
 ### Libraries
@@ -140,6 +141,42 @@ with AmmeterTestFramework("config/config.yaml") as fw:          # starts emulato
 ```
 
 `examples/run_tests.py` is a minimal API example (`python -m examples.run_tests`).
+
+### pytest fixtures
+
+The framework is also a pytest plugin ([ammeter_framework/pytest_plugin.py](ammeter_framework/pytest_plugin.py)),
+so ammeter checks can be written as ordinary pytest tests:
+
+```python
+from ammeter_framework.pytest_plugin import assert_run_passed
+
+def test_greenlee_passes_a_short_run(ammeter_run):
+    record = ammeter_run("greenlee", measurements_count=10, sampling_frequency_hz=20)
+    assert_run_passed(record)              # on FAIL the message gives the run_id and the reasons
+
+def test_every_ammeter_passes(ammeter_name, ammeter_run):   # one test per configured ammeter
+    assert_run_passed(ammeter_run(ammeter_name))
+
+def test_a_single_reading(ammeter_client):
+    assert 5.0 <= ammeter_client("entes").measure() <= 200.0
+```
+
+| Fixture | Scope | What it gives |
+|---|---|---|
+| `ammeter_run` | test | `ammeter_run(name, **sampling)`: samples, judges and archives one run; returns the record |
+| `ammeter_client` | test | `ammeter_client(name)`: an `AmmeterClient` for single readings |
+| `ammeter_name` | test | parametrizes the test over every ammeter in the config file (an explicit `parametrize` wins) |
+| `ammeter_test_framework` | session | the shared `AmmeterTestFramework`; emulators start once and stop at the end |
+| `ammeter_config_overrides` | session | config overrides (highest precedence); extend it in a `conftest.py` to change settings |
+
+Options: `--ammeter-config PATH` (default: ini option `ammeter_config`, else `config/config.yaml`) and
+`--ammeter-results-dir PATH` (by default runs are archived in a pytest temporary folder, so tests
+leave nothing behind). Each run's `run_id` and verdict are added to the test's properties, so they
+appear in `--junitxml` reports, and a short "ammeter runs" list is printed at the end.
+
+The plugin loads automatically once the package is installed (`pip install -e .`, through a
+`pytest11` entry point); in a checkout, the root [conftest.py](conftest.py) loads it.
+Try it with `python -m pytest examples/test_with_fixtures.py -v`.
 
 ---
 
@@ -320,6 +357,7 @@ so the tests never clash with a running `main.py` and leave nothing behind.
 | `test_edge_cases.py` | boundary and degenerate inputs without network: statistics, `timing_stats`, Welch/Cohen, `compare`, sampler limits, verdict rules, report text, archive under failure |
 | `test_edge_cases_integration.py` | rude devices (reset, malformed replies), parallel clients and writers, all-failed session, a fourth ammeter, the shipped fault profile, plots and `report.md` |
 | `test_regression.py` | one test per bug fixed in the provided code (see DESIGN.md section 1) |
+| `test_pytest_plugin.py` | the pytest fixtures, run with pytest inside pytest (`pytester`): parametrizing over the config, session sharing, JUnit properties, results folder, conftest overrides, a bad config, the example file |
 
 ---
 
@@ -371,9 +409,11 @@ ammeter_framework/
     emulators.py            starts/stops emulators; name -> class registry
     test_framework.py       orchestration + verdict
   simulation/faults.py      fault injection
+  pytest_plugin.py          pytest fixtures (ammeter_run, ammeter_client, ammeter_name, ...)
   reporting/                text reports, plots
   utils/                    config loading/validation, logger
 tests/                      pytest suite
+examples/                   Python API example, tests written with the pytest fixtures
 run_tests.py                command-line interface
 main.py                     original demo (fixed)
 sample_results/             example output

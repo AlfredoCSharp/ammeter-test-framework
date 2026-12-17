@@ -71,6 +71,14 @@ class AmmeterTestFramework:
             injector = FaultInjector(profile)
         self._ports[ammeter_type] = self.emulators.start(ammeter_type, port, injector)
 
+    def client(self, ammeter_type: str) -> AmmeterClient:
+        """A client for one configured ammeter, starting its emulator first if autostart is on."""
+        self._spec(ammeter_type)  # fail fast with a clear ConfigError on an unknown name
+        self._ensure_emulator(ammeter_type)
+        req = self.config["testing"]["request"]
+        return AmmeterClient(self._spec(ammeter_type), req["timeout_seconds"], req["retries"],
+                             req["retry_delay_seconds"])
+
     def sampling_plan(self, **overrides) -> SamplingPlan:
         """
         Build the plan from the config. Overrides (e.g. from the CLI) are laid
@@ -99,11 +107,9 @@ class AmmeterTestFramework:
                                   total_duration_seconds=total_duration_seconds,
                                   sampling_frequency_hz=sampling_frequency_hz)
 
-        self._spec(ammeter_type)  # fail fast with a clear ConfigError on an unknown name
-        self._ensure_emulator(ammeter_type)
-        spec = self._spec(ammeter_type)
+        client = self.client(ammeter_type)
+        spec = client.spec
         req = self.config["testing"]["request"]
-        client = AmmeterClient(spec, req["timeout_seconds"], req["retries"], req["retry_delay_seconds"])
 
         run_id = new_run_id(ammeter_type)
         logger.info("[%s] sampling %d x @ %.3g Hz (%.3g s)", run_id, plan.count, plan.frequency_hz, plan.duration_s)

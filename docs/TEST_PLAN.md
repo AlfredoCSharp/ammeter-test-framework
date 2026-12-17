@@ -35,12 +35,12 @@ Design background: [DESIGN.md](DESIGN.md).
 
 | Level (marker) | What it means here | Where | Count | Speed |
 |---|---|---|---|---|
-| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py` | 110 | about 1 s in total |
-| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py` | 75 | about 15 s in total |
-| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (23 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 27 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
+| **Unit** (`unit`) | One module with no network: pure functions and classes, fake clock, monkeypatched I/O, archive on a temp folder | `test_analysis.py`, `test_results_and_config.py`, `test_edge_cases.py`, most of `test_sampler.py`, parsing and retry tests in `test_client.py`, two tests in `test_faults.py`, four in `test_regression.py`, two in `test_pytest_plugin.py` | 199 | about 1 s in total |
+| **Integration** (`integration`) | Real TCP between the client/framework and emulators running in threads, on ephemeral ports (port 0), results in a temp folder | `test_emulators.py`, `test_edge_cases_integration.py`, socket tests in `test_client.py`, `test_faults.py`, `test_framework.py` (except the CLI test), most of `test_regression.py`, `test_pytest_plugin.py` (pytest inside pytest, via `pytester`) | 90 | about 15 s in total |
+| **End to end** (`e2e`) | `python run_tests.py ...` started as a **real subprocess** with a hard timeout; checks exit code, output text and files written | `test_cli.py` (23 tests), `test_hang_guard.py` (3 tests), plus the older in-process `test_framework.py::test_cli_end_to_end` | 36 | about 1.5 s per subprocess; `test_cli.py` is about 30 s in total |
 
 Two cross-cutting markers: `slow` (wall-clock dependent or slow to start: the real-time sampler test and
-the whole of `test_cli.py`, one 2 kHz run) and `regression` (the 22
+the whole of `test_cli.py`, one 2 kHz run) and `regression` (the 23
 bug-fix guards in `test_regression.py`). They combine with a layer, for example
 `pytest -m "integration and not slow"`.
 

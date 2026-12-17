@@ -17,6 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.13",
     "Operating System :: OS Independent",
+    "Framework :: Pytest",
     "Topic :: Software Development :: Testing",
     "Topic :: Scientific/Engineering",
 ]
@@ -26,6 +27,12 @@ plots = ["matplotlib>=3.5"]
 test = ["pytest>=7.0", "pytest-cov>=4.0"]
 lint = ["ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
 dev = ["ammeter-test-framework[plots,test,lint]"]
+
+# pytest loads the fixtures automatically once the package is installed. The entry-point name is the
+# module name on purpose: then `pytest_plugins` in the root conftest.py (or `-p ammeter_framework.pytest_plugin`)
+# and the entry point are the same plugin to pytest and it is never registered twice.
+[project.entry-points.pytest11]
+"ammeter_framework.pytest_plugin" = "ammeter_framework.pytest_plugin"
 
 [tool.setuptools.packages.find]
 include = ["ammeter_framework*", "Ammeters*"]
