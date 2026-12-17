@@ -1,0 +1,80 @@
+{
+  "comparison_id": "20261217T150427_b64be592",
+  "created_at": "2026-12-17T15:04:27.721295+00:00",
+  "run_ids": {
+    "greenlee": "20261217T150409_greenlee_b2573397",
+    "entes": "20261217T150416_entes_e514051c",
+    "circutor": "20261217T150422_circutor_89db4533"
+  },
+  "verdicts": {
+    "greenlee": "PASS",
+    "entes": "PASS",
+    "circutor": "PASS"
+  },
+  "comparison": {
+    "table": [
+      {
+        "ammeter": "greenlee",
+        "mean_a": 0.2807289736998313,
+        "std_dev_a": 0.6627889686810752,
+        "cv": 2.3609567617689526,
+        "success_rate": 1.0,
+        "jitter_s": 0.00015658163323079352,
+        "score": 64.88,
+        "relative_rmse": null
+      },
+      {
+        "ammeter": "entes",
+        "mean_a": 65.90172083552328,
+        "std_dev_a": 38.94260636561744,
+        "cv": 0.5909194156372628,
+        "success_rate": 1.0,
+        "jitter_s": 0.00017405713333053284,
+        "score": 81.43,
+        "relative_rmse": null
+      },
+      {
+        "ammeter": "circutor",
+        "mean_a": 0.031177303436622873,
+        "std_dev_a": 0.015629570098391263,
+        "cv": 0.5013124412816203,
+        "success_rate": 1.0,
+        "jitter_s": 0.00015894258962137063,
+        "score": 83.3,
+        "relative_rmse": null
+      }
+    ],
+    "most_reliable": "circutor",
+    "most_precise": "circutor",
+    "most_accurate": null,
+    "ranking_by_score": [
+      "circutor",
+      "entes",
+      "greenlee"
+    ],
+    "pairwise": [
+      {
+        "pair": "greenlee vs entes",
+        "mean_ratio": 0.004259812492612617,
+        "welch_t": -16.84825333968023,
+        "cohens_d": -2.3827028375273573,
+        "means_agree_95": false
+      },
+      {
+        "pair": "greenlee vs circutor",
+        "mean_ratio": 9.00427371053742,
+        "welch_t": 3.7641289253882215,
+        "cohens_d": 0.5323282176804887,
+        "means_agree_95": false
+      },
+      {
+        "pair": "entes vs circutor",
+        "mean_ratio": 2113.772314192858,
+        "welch_t": 16.91477391328423,
+        "cohens_d": 2.3921102672641186,
+        "means_agree_95": false
+      }
+    ]
+  },
+  "note": "Without a reference current (analysis.reference_current_a) accuracy cannot be measured; ranking uses precision (CV), availability and range validity."
+}
