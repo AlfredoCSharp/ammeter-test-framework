@@ -253,7 +253,7 @@ results/
     └── report.md                        the whole session in one page
 ```
 
-`run_id` looks like `20261214T084456_entes_4478a206`: UTC timestamp + ammeter + random suffix.
+`run_id` looks like `20261217T150416_entes_e514051c`: UTC timestamp + ammeter + random suffix.
 It's unique, sorts by time, and is readable.
 
 ### Metrics per run
@@ -284,18 +284,18 @@ a reference value.
 
 | Session | Command | Outcome |
 |---|---|---|
-| Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms, no significant drift. [Report](sample_results/comparisons/20261214T084507_6d1b0db3/report.md) |
-| Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261214T084522_16f8502d/report.md) |
+| Normal | `run_tests.py run -n 100 -f 20 -t sample` | all PASS, about 20.0 Hz achieved, jitter about 0.2 ms, no significant drift. [Report](sample_results/comparisons/20261217T150427_b64be592/report.md) |
+| Faults injected | `run_tests.py --config config/error_simulation.yaml run -t sample-faults` | all FAIL as intended: drops and corruption counted as `InvalidResponseError`, delays as `AmmeterTimeoutError`, spikes flagged as outliers or out-of-range. [Report](sample_results/comparisons/20261217T150443_396d3818/report.md) |
 
 One reading series (ENTES, 5 s at 20 Hz) and the cross-ammeter comparison from the normal session:
 
-![ENTES readings over time](sample_results/runs/20261214T084456_entes_4478a206/time_series.png)
+![ENTES readings over time](sample_results/runs/20261217T150416_entes_e514051c/time_series.png)
 
-![Comparison of the three ammeters](sample_results/comparisons/20261214T084507_6d1b0db3/comparison.png)
+![Comparison of the three ammeters](sample_results/comparisons/20261217T150427_b64be592/comparison.png)
 
-![Comparison dashboard](sample_results/comparisons/20261214T084507_6d1b0db3/dashboard.png)
+![Comparison dashboard](sample_results/comparisons/20261217T150427_b64be592/dashboard.png)
 
-![Greenlee timing](sample_results/runs/20261214T084450_greenlee_b834affe/timing.png)
+![Greenlee timing](sample_results/runs/20261217T150409_greenlee_b2573397/timing.png)
 
 The three meters measure different ranges, so the left panel uses a log scale and the right panel divides each series by its own mean. Greenlee's long tail of high readings comes from dividing by a resistance as small as 0.1 ohm.
 
